@@ -23,8 +23,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         set { UserDefaults.standard.set(newValue, forKey: selectedKey) }
     }
 
+    // MARK: Profiles (remembered per browser)
+    private let profileKey = "selectedProfiles"
+    private func selectedProfile(for b: Browser) -> Profile? {
+        let all = Profiles.profiles(for: b.bundleID)
+        guard all.count > 1 else { return nil }
+        let saved = (UserDefaults.standard.dictionary(forKey: profileKey) as? [String: String])?[b.bundleID]
+        return all.first { $0.id == saved } ?? all.first
+    }
+    private func setProfile(_ id: String, for bundleID: String) {
+        var d = (UserDefaults.standard.dictionary(forKey: profileKey) as? [String: String]) ?? [:]
+        d[bundleID] = id
+        UserDefaults.standard.set(d, forKey: profileKey)
+    }
+
     // MARK: Browser discovery
+    private let hiddenKey = "hiddenBrowserBundleIDs"
+    private var hiddenIDs: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: hiddenKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: hiddenKey) }
+    }
+
+    /// Browsers shown in the menu (excludes ones the user removed).
     func installedBrowsers() -> [Browser] {
+        let hidden = hiddenIDs
+        return allBrowsers().filter { !hidden.contains($0.bundleID) }
+    }
+
+    /// Every browser found on the system, including hidden ones.
+    func allBrowsers() -> [Browser] {
         guard let probe = URL(string: "https://example.com") else { return [] }
         var seen = Set<String>()
         var result: [Browser] = []
@@ -48,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu()
+        menu.autoenablesItems = false // submenu parents have no action and would be greyed out
         menu.delegate = self
         statusItem.menu = menu
         updateStatusIcon()
@@ -104,7 +132,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let browser = selectedBrowser else { return }
         let config = NSWorkspace.OpenConfiguration()
-        NSWorkspace.shared.open(urls, withApplicationAt: browser.url, configuration: config)
+        if let profile = selectedProfile(for: browser),
+           let args = Profiles.arguments(for: browser.bundleID, profile: profile, urls: urls) {
+            // Launch with profile arguments; a running instance receives the URLs and handles them.
+            config.arguments = args
+            config.createsNewApplicationInstance = true
+            NSWorkspace.shared.openApplication(at: browser.url, configuration: config) { _, error in
+                if let error { NSLog("Could not open with profile: \(error)") }
+            }
+        } else {
+            NSWorkspace.shared.open(urls, withApplicationAt: browser.url, configuration: config)
+        }
     }
 
     // MARK: Status item
@@ -114,7 +152,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let icon = b.icon
             icon.size = NSSize(width: 18, height: 18)
             button.image = icon
-            button.toolTip = "Default browser: \(b.name)"
+            let profile = selectedProfile(for: b).map { " (\($0.name))" } ?? ""
+            button.toolTip = "Default browser: \(b.name)\(profile)"
         } else {
             button.image = NSImage(systemSymbolName: "globe", accessibilityDescription: "Browser")
         }
@@ -135,6 +174,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.representedObject = b.bundleID
             item.image = b.icon
             item.state = (b.bundleID == current) ? .on : .off
+            let profiles = Profiles.profiles(for: b.bundleID)
+            if profiles.count > 1 {
+                // Browser with several profiles: choosing a profile also selects the browser.
+                let sub = NSMenu()
+                sub.autoenablesItems = false
+                let activeProfile = (b.bundleID == current) ? selectedProfile(for: b)?.id : nil
+                for p in profiles {
+                    let pi = NSMenuItem(title: p.name, action: #selector(pickProfile(_:)), keyEquivalent: "")
+                    pi.target = self
+                    pi.representedObject = [b.bundleID, p.id]
+                    pi.state = (p.id == activeProfile) ? .on : .off
+                    sub.addItem(pi)
+                }
+                item.submenu = sub
+                item.action = nil
+                item.target = nil
+                item.keyEquivalent = ""
+                if let p = selectedProfile(for: b), b.bundleID == current { item.title = "\(b.name) — \(p.name)" }
+            }
             menu.addItem(item)
         }
 
@@ -142,6 +200,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         next.keyEquivalentModifierMask = [.control, .option]
         next.target = self
         menu.addItem(next)
+
+        let editItem = NSMenuItem(title: "Edit Browser List", action: nil, keyEquivalent: "")
+        let editMenu = NSMenu()
+        editMenu.autoenablesItems = false
+        let hidden = hiddenIDs
+        for b in allBrowsers() {
+            let item = NSMenuItem(title: b.name, action: #selector(toggleHidden(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = b.bundleID
+            item.image = b.icon
+            item.state = hidden.contains(b.bundleID) ? .off : .on
+            editMenu.addItem(item)
+        }
+        editItem.submenu = editMenu
+        menu.addItem(editItem)
+
+        let profileItem = NSMenuItem(title: "Profiles", action: nil, keyEquivalent: "")
+        let profileMenu = NSMenu()
+        profileMenu.autoenablesItems = false
+        let add = NSMenuItem(title: "Add Profile…", action: #selector(addProfile), keyEquivalent: "")
+        add.target = self
+        profileMenu.addItem(add)
+        let manual = installedBrowsers().flatMap { b in Profiles.manualProfiles(for: b.bundleID).map { (b, $0) } }
+        if !manual.isEmpty {
+            profileMenu.addItem(.separator())
+            for (b, p) in manual {
+                let r = NSMenuItem(title: "Remove “\(p.name)” (\(b.name))", action: #selector(removeProfile(_:)), keyEquivalent: "")
+                r.target = self
+                r.representedObject = [b.bundleID, p.id]
+                profileMenu.addItem(r)
+            }
+        }
+        if installedBrowsers().contains(where: { Profiles.accessDenied(for: $0.bundleID) }) {
+            profileMenu.addItem(.separator())
+            let grant = NSMenuItem(title: "Allow automatic profile detection…", action: #selector(openPrivacySettings), keyEquivalent: "")
+            grant.target = self
+            profileMenu.addItem(grant)
+        }
+        profileItem.submenu = profileMenu
+        menu.addItem(profileItem)
 
         menu.addItem(.separator())
         if !isDefaultBrowser {
@@ -168,6 +266,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func pick(_ sender: NSMenuItem) {
         selectedBundleID = sender.representedObject as? String
         updateStatusIcon()
+    }
+
+    @objc private func addProfile() {
+        let browsers = installedBrowsers().filter { Profiles.kind(for: $0.bundleID) != nil }
+        guard !browsers.isEmpty else { NSSound.beep(); return }
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 64, width: 300, height: 26))
+        browsers.forEach { popup.addItem(withTitle: $0.name) }
+        let name = NSTextField(frame: NSRect(x: 0, y: 32, width: 300, height: 24))
+        name.placeholderString = "Name shown in the menu, e.g. Work"
+        let dir = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+        dir.placeholderString = "Chromium: Default, Profile 1…  Firefox: profile name"
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 90))
+        [popup, name, dir].forEach(box.addSubview)
+
+        let alert = NSAlert()
+        alert.messageText = "Add a browser profile"
+        alert.informativeText = "For Chrome, Edge, Brave etc.: open chrome://version in that profile and use the last part of “Profile Path” (e.g. Profile 1). For Firefox: the profile name from about:profiles."
+        alert.accessoryView = box
+        alert.addButton(withTitle: "Add")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let id = dir.stringValue.trimmingCharacters(in: .whitespaces)
+        let title = name.stringValue.trimmingCharacters(in: .whitespaces)
+        guard !id.isEmpty, popup.indexOfSelectedItem >= 0 else { return }
+        let b = browsers[popup.indexOfSelectedItem]
+        Profiles.addManualProfile(Profile(id: id, name: title.isEmpty ? id : title), for: b.bundleID)
+        updateStatusIcon()
+    }
+
+    @objc private func removeProfile(_ sender: NSMenuItem) {
+        guard let parts = sender.representedObject as? [String], parts.count == 2 else { return }
+        Profiles.removeManualProfile(id: parts[1], for: parts[0])
+        updateStatusIcon()
+    }
+
+    @objc private func pickProfile(_ sender: NSMenuItem) {
+        guard let parts = sender.representedObject as? [String], parts.count == 2 else { return }
+        setProfile(parts[1], for: parts[0])
+        selectedBundleID = parts[0]
+        updateStatusIcon()
+    }
+
+    /// Checked = shown in the list. Unchecking removes the browser; the last one can't be removed.
+    @objc private func toggleHidden(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        var hidden = hiddenIDs
+        if hidden.contains(id) {
+            hidden.remove(id)
+        } else {
+            guard installedBrowsers().count > 1 else { NSSound.beep(); return }
+            hidden.insert(id)
+        }
+        hiddenIDs = hidden
+        updateStatusIcon()
+    }
+
+    /// macOS blocks reading other apps' data until the user allows it (Files & Folders, per browser).
+    @objc private func openPrivacySettings() {
+        let alert = NSAlert()
+        alert.messageText = "Allow Vega to read browser profiles"
+        alert.informativeText = "macOS is blocking access to your browsers' profile lists. In the window that opens, find Vega under Files & Folders and turn on the toggle for each browser. Restart Vega if the profiles don't appear."
+        alert.addButton(withTitle: "Open Settings")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn,
+              let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     @objc private func cycleNext() { handleHotKey(100) }

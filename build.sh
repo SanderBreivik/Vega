@@ -31,7 +31,16 @@ cat > "$APP/Contents/Info.plist" <<'PL'
 </dict></array>
 </dict></plist>
 PL
-codesign --force --sign - "$APP"
+# Sign with a stable identity if one exists (set VEGA_SIGN_ID, or create a self-signed code-signing
+# certificate named "Vega Local Signing"). macOS ties privacy permissions (Files & Folders) to the
+# signature, so a stable identity keeps them across rebuilds. Falls back to ad-hoc signing.
+SIGN_ID="${VEGA_SIGN_ID:-Vega Local Signing}"
+if security find-identity -p codesigning | grep -q "\"$SIGN_ID\""; then
+  codesign --force --sign "$SIGN_ID" "$APP"
+else
+  echo "Signing identity '$SIGN_ID' not found; using ad-hoc signature"
+  codesign --force --sign - "$APP"
+fi
 echo "Done: $APP"
 
 if [[ "$1" == "--install" ]]; then
