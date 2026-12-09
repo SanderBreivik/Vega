@@ -1,0 +1,42 @@
+#!/bin/zsh
+set -e
+cd "$(dirname "$0")"
+swift build -c release
+APP="build/Vega.app"
+rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS"
+cp .build/release/Vega "$APP/Contents/MacOS/Vega"
+mkdir -p "$APP/Contents/Resources"; cp Resources/Vega.icns "$APP/Contents/Resources/"
+cat > "$APP/Contents/Info.plist" <<'PL'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>app.vega.Vega</string>
+<key>CFBundleName</key><string>Vega</string>
+<key>CFBundleDisplayName</key><string>Vega</string>
+<key>CFBundleExecutable</key><string>Vega</string>
+<key>CFBundleIconFile</key><string>Vega</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>LSUIElement</key><true/>
+<key>CFBundleURLTypes</key><array><dict>
+  <key>CFBundleURLName</key><string>Web URL</string>
+  <key>CFBundleURLSchemes</key><array><string>http</string><string>https</string></array>
+</dict></array>
+<key>CFBundleDocumentTypes</key><array><dict>
+  <key>CFBundleTypeName</key><string>HTML document</string>
+  <key>CFBundleTypeRole</key><string>Viewer</string>
+  <key>LSItemContentTypes</key><array><string>public.html</string></array>
+</dict></array>
+</dict></plist>
+PL
+codesign --force --sign - "$APP"
+echo "Done: $APP"
+
+if [[ "$1" == "--install" ]]; then
+  pkill -x Vega 2>/dev/null || true
+  rm -rf /Applications/Vega.app
+  cp -R "$APP" /Applications/Vega.app
+  echo "Installed to /Applications/Vega.app"
+fi
