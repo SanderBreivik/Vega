@@ -13,7 +13,7 @@ browser you've selected. Switch browsers with one click or a global keyboard sho
 - Lists all browsers installed on your Mac
 - One-click switching from the menu bar (the icon shows your current browser)
 - Remove browsers you never use from the list (and bring them back) via **Edit Browser List**
-- Pick a browser **profile** (Chrome, Edge, Brave, Vivaldi, Arc, Chromium, Firefox) — the choice is remembered per browser
+- Pick a browser **profile** (Chrome, Edge, Brave, Vivaldi, Chromium, Firefox) — the choice is remembered per browser
 - Global shortcuts: **⌃⌥1 – ⌃⌥9** select row *N* (browsers and profiles), **⌃⌥B** cycles to the next one
 - Optional launch at login
 - No dependencies, no network access, no tracking
@@ -63,7 +63,7 @@ to just build it.
 Every profile of a browser with more than one profile gets its own row in the list
 (e.g. *Chrome — Work*), so it also gets its own shortcut. Vega remembers the last profile per browser.
 
-- Supported: Chromium-based browsers (Chrome, Edge, Brave, Vivaldi, Arc, Chromium) and Firefox.
+- Supported: Chromium-based browsers (Chrome, Edge, Brave, Vivaldi, Chromium) and Firefox.
 - **Safari is not supported:** it offers no way to open a link in a specific profile.
 - Vega reads profile names from the browser's own data (`Local State` for Chromium,
   `profiles.ini` for Firefox). Browsers with a single profile show as one row.
@@ -100,6 +100,8 @@ Vega only reads the profile names; nothing leaves your Mac.
 
 - The app is a Swift Package (`Package.swift`) wrapped into an `.app` bundle by `scripts/build.sh`.
   `Resources/Info.plist` is the bundle's Info.plist; the version comes from the `VERSION` file.
+- Profile discovery lives in `Sources/VegaCore` (no UI) and is covered by unit tests in `Tests/`.
+  Run them with `swift test` (needs a full Xcode install; the Command Line Tools alone don't include XCTest).
 - `scripts/install.sh` builds and copies the app to `/Applications`.
 - `scripts/package.sh` builds and creates `build/Vega-<version>.zip` for a release.
 - The app is ad-hoc signed (no certificate needed). Set `BUILD_DIR` to build somewhere other than `build/`.

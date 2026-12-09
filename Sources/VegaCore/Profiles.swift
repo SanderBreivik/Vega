@@ -1,15 +1,16 @@
 import Foundation
 
-struct Profile: Equatable {
-    let id: String    // Chromium: profile directory ("Default", "Profile 1"); Firefox: profile name
-    let name: String  // Display name
+public struct Profile: Equatable {
+    public let id: String    // Chromium: profile directory ("Default", "Profile 1"); Firefox: profile name
+    public let name: String  // Display name
+    public init(id: String, name: String) { self.id = id; self.name = name }
 }
 
-enum ProfileKind { case chromium, firefox }
+public enum ProfileKind { case chromium, firefox }
 
 /// Finds browser profiles by reading each browser's own data files.
 /// Safari is intentionally unsupported: it has no way to open a URL in a given profile.
-enum Profiles {
+public enum Profiles {
     // Bundle ID -> folder inside ~/Library/Application Support
     private static let chromiumDirs: [String: String] = [
         "com.google.Chrome": "Google/Chrome",
@@ -24,7 +25,6 @@ enum Profiles {
         "com.brave.Browser.beta": "BraveSoftware/Brave-Browser-Beta",
         "com.brave.Browser.nightly": "BraveSoftware/Brave-Browser-Nightly",
         "com.vivaldi.Vivaldi": "Vivaldi",
-        "company.thebrowser.Browser": "Arc/User Data",
         "org.chromium.Chromium": "Chromium",
     ]
     private static let firefoxIDs: Set<String> = [
@@ -36,7 +36,7 @@ enum Profiles {
     }
 
     /// True when the browser's profile data exists but macOS denied Vega access to read it.
-    static func accessDenied(for bundleID: String) -> Bool {
+    public static func accessDenied(for bundleID: String) -> Bool {
         let file: URL
         switch kind(for: bundleID) {
         case .chromium: file = appSupport.appendingPathComponent(chromiumDirs[bundleID]!).appendingPathComponent("Local State")
@@ -50,14 +50,14 @@ enum Profiles {
         }
     }
 
-    static func kind(for bundleID: String) -> ProfileKind? {
+    public static func kind(for bundleID: String) -> ProfileKind? {
         if chromiumDirs[bundleID] != nil { return .chromium }
         if firefoxIDs.contains(bundleID) { return .firefox }
         return nil
     }
 
     /// Discovered profiles plus any the user added by hand.
-    static func profiles(for bundleID: String) -> [Profile] {
+    public static func profiles(for bundleID: String) -> [Profile] {
         let found = discoveredProfiles(for: bundleID)
         let extra = manualProfiles(for: bundleID).filter { m in !found.contains { $0.id == m.id } }
         return found + extra
@@ -65,14 +65,14 @@ enum Profiles {
 
     // MARK: Manually added profiles (works without any macOS permission)
     private static let manualKey = "manualProfiles"
-    static func manualProfiles(for bundleID: String) -> [Profile] {
+    public static func manualProfiles(for bundleID: String) -> [Profile] {
         let all = UserDefaults.standard.dictionary(forKey: manualKey) as? [String: [[String: String]]] ?? [:]
         return (all[bundleID] ?? []).compactMap {
             guard let id = $0["id"], let name = $0["name"] else { return nil }
             return Profile(id: id, name: name)
         }
     }
-    static func addManualProfile(_ p: Profile, for bundleID: String) {
+    public static func addManualProfile(_ p: Profile, for bundleID: String) {
         var all = UserDefaults.standard.dictionary(forKey: manualKey) as? [String: [[String: String]]] ?? [:]
         var list = all[bundleID] ?? []
         list.removeAll { $0["id"] == p.id }
@@ -80,7 +80,7 @@ enum Profiles {
         all[bundleID] = list
         UserDefaults.standard.set(all, forKey: manualKey)
     }
-    static func removeManualProfile(id: String, for bundleID: String) {
+    public static func removeManualProfile(id: String, for bundleID: String) {
         var all = UserDefaults.standard.dictionary(forKey: manualKey) as? [String: [[String: String]]] ?? [:]
         all[bundleID]?.removeAll { $0["id"] == id }
         UserDefaults.standard.set(all, forKey: manualKey)
@@ -93,7 +93,10 @@ enum Profiles {
         case .firefox: fresh = firefoxProfiles()
         case nil: return []
         }
-        if !fresh.isEmpty { saveCache(fresh, for: bundleID); return fresh }
+        if !fresh.isEmpty {
+            if fresh != loadCache(for: bundleID) { saveCache(fresh, for: bundleID) } // avoid needless writes
+            return fresh
+        }
         // Reading failed (e.g. access revoked): fall back to the last successful read.
         return loadCache(for: bundleID)
     }
@@ -113,7 +116,7 @@ enum Profiles {
     }
 
     /// Command line arguments that open `urls` in the given profile.
-    static func arguments(for bundleID: String, profile: Profile, urls: [URL]) -> [String]? {
+    public static func arguments(for bundleID: String, profile: Profile, urls: [URL]) -> [String]? {
         let list = urls.map(\.absoluteString)
         switch kind(for: bundleID) {
         case .chromium: return ["--profile-directory=\(profile.id)"] + list
@@ -125,13 +128,18 @@ enum Profiles {
     // MARK: Chromium — "Local State" JSON, profile.info_cache
     private static func chromiumProfiles(dir: String) -> [Profile] {
         let file = appSupport.appendingPathComponent(dir).appendingPathComponent("Local State")
-        guard let data = try? Data(contentsOf: file),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let data = try? Data(contentsOf: file) else { return [] }
+        return parseChromium(data)
+    }
+
+    /// Parses Chromium's "Local State" JSON into profiles, sorted by name.
+    static func parseChromium(_ data: Data) -> [Profile] {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let cache = (json["profile"] as? [String: Any])?["info_cache"] as? [String: Any]
         else { return [] }
         return cache.compactMap { id, value in
-            let name = (value as? [String: Any])?["name"] as? String ?? id
-            return Profile(id: id, name: name)
+            let raw = ((value as? [String: Any])?["name"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+            return Profile(id: id, name: raw.isEmpty ? id : raw) // never show a blank row
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
@@ -139,14 +147,19 @@ enum Profiles {
     private static func firefoxProfiles() -> [Profile] {
         let file = appSupport.appendingPathComponent("Firefox/profiles.ini")
         guard let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
+        return parseFirefox(text)
+    }
+
+    /// Parses Firefox's profiles.ini into profiles.
+    static func parseFirefox(_ text: String) -> [Profile] {
         var result: [Profile] = []
         var inProfile = false
         for raw in text.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("[") { inProfile = line.hasPrefix("[Profile") }
             else if inProfile, line.hasPrefix("Name=") {
-                let name = String(line.dropFirst("Name=".count))
-                result.append(Profile(id: name, name: name))
+                let name = String(line.dropFirst("Name=".count)).trimmingCharacters(in: .whitespaces)
+                if !name.isEmpty { result.append(Profile(id: name, name: name)) }
             }
         }
         return result

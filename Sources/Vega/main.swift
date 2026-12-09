@@ -1,14 +1,19 @@
 import AppKit
 import ServiceManagement
 import Carbon.HIToolbox
+import VegaCore
 
 struct Browser {
     let name: String
     let url: URL
     let bundleID: String
-    var icon: NSImage {
-        let img = NSWorkspace.shared.icon(forFile: url.path)
-        img.size = NSSize(width: 16, height: 16)
+    /// A private copy, so resizing never touches the shared image NSWorkspace may cache.
+    var icon: NSImage { sizedIcon(16) }
+
+    func sizedIcon(_ side: CGFloat) -> NSImage {
+        let shared = NSWorkspace.shared.icon(forFile: url.path)
+        let img = (shared.copy() as? NSImage) ?? shared
+        img.size = NSSize(width: side, height: side)
         return img
     }
 }
@@ -20,10 +25,23 @@ struct Entry {
     var title: String { profile.map { "\(browser.name) — \($0.name)" } ?? browser.name }
 }
 
+/// Browser/profile state gathered once per menu open, hotkey press or link click, so the disk
+/// and app-list lookups aren't repeated for every menu row.
+struct Snapshot {
+    let entries: [Entry]
+    let current: Browser?
+    let currentProfile: Profile?
+
+    func isCurrent(_ e: Entry) -> Bool {
+        guard let current, current.bundleID == e.browser.bundleID else { return false }
+        return e.profile?.id == currentProfile?.id
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private let selectedKey = "selectedBrowserBundleID"
-    private let ownID = Bundle.main.bundleIdentifier ?? ""
+    private let ownID = Bundle.main.bundleIdentifier ?? "app.vega.Vega"
 
     private var selectedBundleID: String? {
         get { UserDefaults.standard.string(forKey: selectedKey) }
@@ -32,11 +50,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Profiles (remembered per browser)
     private let profileKey = "selectedProfiles"
-    private func selectedProfile(for b: Browser) -> Profile? {
-        let all = Profiles.profiles(for: b.bundleID)
-        guard all.count > 1 else { return nil }
+    /// The remembered profile for a browser, or nil when it has only one profile.
+    private func selectedProfile(for b: Browser, among profiles: [Profile]) -> Profile? {
+        guard profiles.count > 1 else { return nil }
         let saved = (UserDefaults.standard.dictionary(forKey: profileKey) as? [String: String])?[b.bundleID]
-        return all.first { $0.id == saved } ?? all.first
+        return profiles.first { $0.id == saved } ?? profiles.first
     }
     private func setProfile(_ id: String, for bundleID: String) {
         var d = (UserDefaults.standard.dictionary(forKey: profileKey) as? [String: String]) ?? [:]
@@ -74,21 +92,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Browsers with several profiles contribute one entry per profile; others a single entry.
-    func entries() -> [Entry] {
-        installedBrowsers().flatMap { b -> [Entry] in
+    func snapshot() -> Snapshot {
+        let browsers = installedBrowsers()
+        let selected = browsers.first { $0.bundleID == selectedBundleID } ?? browsers.first
+        var entries: [Entry] = []
+        var currentProfile: Profile?
+        for b in browsers {
             let profiles = Profiles.profiles(for: b.bundleID)
-            return profiles.count > 1 ? profiles.map { Entry(browser: b, profile: $0) } : [Entry(browser: b, profile: nil)]
+            if profiles.count > 1 {
+                entries += profiles.map { Entry(browser: b, profile: $0) }
+            } else {
+                entries.append(Entry(browser: b, profile: nil))
+            }
+            if b.bundleID == selected?.bundleID { currentProfile = selectedProfile(for: b, among: profiles) }
         }
-    }
-
-    func isCurrent(_ e: Entry) -> Bool {
-        guard let current = selectedBrowser, current.bundleID == e.browser.bundleID else { return false }
-        return e.profile?.id == selectedProfile(for: current)?.id
-    }
-
-    var selectedBrowser: Browser? {
-        let all = installedBrowsers()
-        return all.first { $0.bundleID == selectedBundleID } ?? all.first
+        return Snapshot(entries: entries, current: selected, currentProfile: currentProfile)
     }
 
     // MARK: Lifecycle
@@ -103,57 +121,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         registerHotKeys()
     }
 
-    // MARK: Global shortcuts (⌃⌥1–9 = browser no. N, ⌃⌥B = next browser)
+    // MARK: Global shortcuts (⌃⌥1–9 = entry no. N, ⌃⌥B = next entry)
     private var hotKeyRefs: [EventHotKeyRef?] = []
+    private var failedHotKeys: [String] = []
     private let numberKeyCodes: [UInt32] = [18, 19, 20, 21, 23, 22, 26, 28, 25] // 1...9
 
     private func registerHotKeys() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
+            guard let userData else { return OSStatus(eventNotHandledErr) }
             var hk = EventHotKeyID()
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                               nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
-            let me = Unmanaged<AppDelegate>.fromOpaque(userData!).takeUnretainedValue()
+            let me = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
             DispatchQueue.main.async { me.handleHotKey(Int(hk.id)) }
             return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
+        guard status == noErr else {
+            NSLog("Could not install hotkey handler: \(status)")
+            failedHotKeys = ["all shortcuts"]
+            return
+        }
 
         let mods = UInt32(controlKey | optionKey)
-        func reg(_ code: UInt32, _ id: UInt32) {
+        func reg(_ code: UInt32, _ id: UInt32, _ label: String) {
             var ref: EventHotKeyRef?
-            RegisterEventHotKey(code, mods, EventHotKeyID(signature: OSType(0x56454741), id: id),
-                                GetApplicationEventTarget(), 0, &ref)
-            hotKeyRefs.append(ref)
+            let result = RegisterEventHotKey(code, mods, EventHotKeyID(signature: OSType(0x56454741), id: id),
+                                             GetApplicationEventTarget(), 0, &ref)
+            if result == noErr { hotKeyRefs.append(ref) }
+            else {
+                NSLog("Could not register ⌃⌥\(label): \(result)")
+                failedHotKeys.append("⌃⌥\(label)")
+            }
         }
-        for (i, code) in numberKeyCodes.enumerated() { reg(code, UInt32(i + 1)) }
-        reg(11, 100) // B = switch to next
+        for (i, code) in numberKeyCodes.enumerated() { reg(code, UInt32(i + 1), String(i + 1)) }
+        reg(11, 100, "B") // B = switch to next
     }
 
     private func handleHotKey(_ id: Int) {
-        let all = entries()
+        let snap = snapshot()
+        let all = snap.entries
         guard !all.isEmpty else { return }
         if id == 100 {
-            let idx = all.firstIndex(where: isCurrent) ?? -1
+            let idx = all.firstIndex(where: snap.isCurrent) ?? -1
             select(all[(idx + 1) % all.count])
         } else if id >= 1, id <= all.count {
             select(all[id - 1])
         }
     }
 
+    private var titleReset: DispatchWorkItem?
+
     private func select(_ e: Entry) {
         selectedBundleID = e.browser.bundleID
         if let p = e.profile { setProfile(p.id, for: e.browser.bundleID) }
         updateStatusIcon()
         statusItem.button?.title = " " + e.title
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            self?.statusItem.button?.title = ""
-        }
+        // Cancel any earlier reset so a quick second switch keeps its title for the full time.
+        titleReset?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.statusItem.button?.title = "" }
+        titleReset = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let browser = selectedBrowser else { return }
+        // Only the chosen browser's profiles are needed here, so skip the full snapshot.
+        let browsers = installedBrowsers()
+        guard let browser = browsers.first(where: { $0.bundleID == selectedBundleID }) ?? browsers.first else { return }
         let config = NSWorkspace.OpenConfiguration()
-        if let profile = selectedProfile(for: browser),
+        if let profile = selectedProfile(for: browser, among: Profiles.profiles(for: browser.bundleID)),
            let args = Profiles.arguments(for: browser.bundleID, profile: profile, urls: urls) {
             // Launch with profile arguments; a running instance receives the URLs and handles them.
             config.arguments = args
@@ -169,11 +205,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Status item
     private func updateStatusIcon() {
         guard let button = statusItem.button else { return }
-        if let b = selectedBrowser {
-            let icon = b.icon
-            icon.size = NSSize(width: 18, height: 18)
-            button.image = icon
-            let profile = selectedProfile(for: b).map { " (\($0.name))" } ?? ""
+        let snap = snapshot()
+        if let b = snap.current {
+            button.image = b.sizedIcon(18)
+            let profile = snap.currentProfile.map { " (\($0.name))" } ?? ""
             button.toolTip = "Default browser: \(b.name)\(profile)"
         } else {
             button.image = NSImage(systemSymbolName: "globe", accessibilityDescription: "Browser")
@@ -186,14 +221,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         header.isEnabled = false
         menu.addItem(header)
 
-        for (i, e) in entries().enumerated() {
+        let snap = snapshot()
+        for (i, e) in snap.entries.enumerated() {
             let item = NSMenuItem(title: e.title, action: #selector(pick(_:)),
                                   keyEquivalent: i < 9 ? String(i + 1) : "")
             item.keyEquivalentModifierMask = [.control, .option]
             item.target = self
             item.representedObject = [e.browser.bundleID, e.profile?.id ?? ""]
             item.image = e.browser.icon
-            item.state = isCurrent(e) ? .on : .off
+            item.state = snap.isCurrent(e) ? .on : .off
             menu.addItem(item)
         }
 
@@ -201,6 +237,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         next.keyEquivalentModifierMask = [.control, .option]
         next.target = self
         menu.addItem(next)
+        if !failedHotKeys.isEmpty {
+            let warn = NSMenuItem(title: "Shortcut unavailable (used by another app): " + failedHotKeys.joined(separator: ", "),
+                                  action: nil, keyEquivalent: "")
+            warn.isEnabled = false
+            menu.addItem(warn)
+        }
 
         let editItem = NSMenuItem(title: "Edit Browser List", action: nil, keyEquivalent: "")
         let editMenu = NSMenu()
@@ -334,17 +376,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func cycleNext() { handleHotKey(100) }
 
+    /// True only if Vega handles both http and https.
     private var isDefaultBrowser: Bool {
-        guard let url = URL(string: "https://example.com"),
-              let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return false }
-        return Bundle(url: app)?.bundleIdentifier == ownID
+        ["http", "https"].allSatisfy { scheme in
+            guard let url = URL(string: "\(scheme)://example.com"),
+                  let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return false }
+            return Bundle(url: app)?.bundleIdentifier == ownID
+        }
     }
 
+    /// Sets https first and http only if macOS didn't already switch it too, to avoid a second prompt.
     @objc private func makeDefault() {
         let appURL = Bundle.main.bundleURL
-        for scheme in ["http", "https"] {
-            NSWorkspace.shared.setDefaultApplication(at: appURL, toOpenURLsWithScheme: scheme) { error in
-                if let error { NSLog("Could not set default for \(scheme): \(error)") }
+        NSWorkspace.shared.setDefaultApplication(at: appURL, toOpenURLsWithScheme: "https") { [weak self] error in
+            if let error { NSLog("Could not set default for https: \(error)"); return }
+            DispatchQueue.main.async {
+                guard let self, let http = URL(string: "http://example.com"),
+                      NSWorkspace.shared.urlForApplication(toOpen: http).flatMap({ Bundle(url: $0)?.bundleIdentifier }) != self.ownID
+                else { return }
+                NSWorkspace.shared.setDefaultApplication(at: appURL, toOpenURLsWithScheme: "http") { error in
+                    if let error { NSLog("Could not set default for http: \(error)") }
+                }
             }
         }
     }
