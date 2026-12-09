@@ -14,9 +14,11 @@ browser you've selected. Switch browsers with one click or a global keyboard sho
 - One-click switching from the menu bar (the icon shows your current browser)
 - Remove browsers you never use from the list (and bring them back) via **Edit Browser List**
 - Pick a browser **profile** (Chrome, Edge, Brave, Vivaldi, Chromium, Firefox) — the choice is remembered per browser
-- Global shortcuts: **⌃⌥1 – ⌃⌥9** select row *N* (browsers and profiles), **⌃⌥B** cycles to the next one
+- **Rules:** open links from a given website and/or app in a specific browser and profile
+- Removes tracking parameters (`utm_*`, `fbclid`, …) from links
+- Global shortcuts: **⌃⌥1 – ⌃⌥9** select row *N* (browsers and profiles), **⌃⌥B** cycles to the next one — or set your own for every row
 - Optional launch at login
-- No dependencies, no network access, no tracking
+- No dependencies and no tracking. The only network request is an optional daily check for new releases on GitHub (see [Updates](#updates))
 
 ## Requirements
 
@@ -74,8 +76,43 @@ to just build it.
 | Action | How |
 | --- | --- |
 | Choose a browser | Click the menu bar icon and pick one |
+| Send some links elsewhere | **Rules → Add Rule…** |
 | Choose row *N* (browser or profile) | **⌃⌥N** (N = 1–9, matches the menu order) |
 | Next browser | **⌃⌥B** |
+
+## Rules
+
+Choose **Rules → Add Rule…** to send certain links to a specific browser (and profile):
+
+- **By website:** e.g. `github.com` opens in Firefox. Subdomains match too (`gist.github.com`).
+- **By app:** e.g. links from Slack open in Chrome — Work. The list shows running apps.
+- **Both:** e.g. GitHub links from Slack open in a third browser.
+
+The most specific rule wins (app + website beats either alone); links that match nothing use the browser
+selected in the menu. After you click a link, **Rules** shows where it came from, and the *Add Rule* dialog
+is pre-filled with that app and website. Remove a rule from the same submenu.
+
+Vega learns the sending app from the system's "open URL" event. A few apps open links on behalf of
+others, in which case the source may be reported as that helper app.
+
+## Removing tracking parameters
+
+Vega strips well-known tracking parameters (`utm_*`, `fbclid`, `gclid`, `msclkid`, `mc_eid`, …) from
+`http`/`https` links before opening them. Everything else in the link is kept. Turn it off under
+**Settings → Remove tracking parameters from links**.
+
+## Shortcuts
+
+By default **⌃⌥1 – ⌃⌥9** pick row *N* and **⌃⌥B** cycles to the next row. Under **Settings → Shortcuts** you can
+record your own global shortcut for "Switch to next" and for every row (it needs ⌃, ⌥ or ⌘). Press Esc to
+cancel, or choose *Reset to default*. If a combination is used by another app, the menu says so.
+
+## Updates
+
+Once a day at launch, Vega asks GitHub for the latest release of this project and shows
+**Update available** in the menu if there is a newer one. Nothing about you or your links is sent.
+Turn it off or check manually under **Settings → Updates**. Homebrew users can run
+`brew upgrade --cask vega`.
 
 ## Profiles
 
@@ -123,6 +160,17 @@ Vega only reads the profile names; nothing leaves your Mac.
   Run them with `swift test` (needs a full Xcode install; the Command Line Tools alone don't include XCTest).
 - `scripts/install.sh` builds and copies the app to `/Applications`.
 - `scripts/package.sh` builds and creates `build/Vega-<version>.zip` for a release.
+
+### Releasing
+
+1. Bump `VERSION` and add a section for it to `CHANGELOG.md`, then commit and push.
+2. Tag and push: `git tag v<version> && git push origin v<version>`.
+
+The *Release* workflow then runs the tests, builds the zip and creates the GitHub release with the
+changelog section as notes. If the repository secret `TAP_GITHUB_TOKEN` (a fine-grained token with
+*Contents: read and write* on `SanderBreivik/homebrew-vega`) is set, it also updates the Homebrew cask's
+version and checksum; otherwise that step is skipped.
+
 - The app is ad-hoc signed (no certificate needed). Set `BUILD_DIR` to build somewhere other than `build/`.
 
 ## License
