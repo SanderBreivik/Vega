@@ -29,8 +29,18 @@ browser you've selected. Switch browsers with one click or a global keyboard sho
 
 1. Download the latest `Vega-<version>.zip` from the [Releases](../../releases) page and unzip it.
 2. Drag `Vega.app` to `/Applications`.
-3. The app is ad-hoc signed, not notarized. On first launch, **right-click → Open**
-   (or allow it under *System Settings → Privacy & Security*).
+3. The app is ad-hoc signed, not notarized by Apple, so macOS blocks it the first time
+   ("Vega was not opened"). Don't click *Move to Trash*, click *Done*, then either:
+   - open **System Settings → Privacy & Security**, scroll down to the message about Vega and
+     click **Open Anyway** (confirm with your password or Touch ID); or
+   - run this in Terminal:
+
+     ```bash
+     xattr -dr com.apple.quarantine /Applications/Vega.app
+     ```
+
+   On macOS 14 and earlier, right-click → Open also works. Building from source (Option B)
+   avoids the warning entirely.
 
 ### Option B: Build from source
 
