@@ -25,7 +25,16 @@ browser you've selected. Switch browsers with one click or a global keyboard sho
 
 ## Install
 
-### Option A: Download a release
+### Option A: Homebrew
+
+```bash
+brew install --cask SanderBreivik/vega/vega
+```
+
+The cask removes the macOS quarantine flag, so there is no Gatekeeper warning.
+Homebrew may print a deprecation warning for the cask; it still installs fine.
+
+### Option B: Download a release
 
 1. Download the latest `Vega-<version>.zip` from the [Releases](../../releases) page and unzip it.
 2. Drag `Vega.app` to `/Applications`.
@@ -39,10 +48,10 @@ browser you've selected. Switch browsers with one click or a global keyboard sho
      xattr -dr com.apple.quarantine /Applications/Vega.app
      ```
 
-   On macOS 14 and earlier, right-click → Open also works. Building from source (Option B)
+   On macOS 14 and earlier, right-click → Open also works. Building from source (Option C) or Homebrew (Option A)
    avoids the warning entirely.
 
-### Option B: Build from source
+### Option C: Build from source
 
 ```bash
 git clone https://github.com/SanderBreivik/Vega.git
