@@ -35,8 +35,8 @@ browser you've selected. Switch browsers with one click or a global keyboard sho
 ### Option B: Build from source
 
 ```bash
-git clone <this-repo-url> vega
-cd vega
+git clone https://github.com/SanderBreivik/Vega.git
+cd Vega
 ./scripts/install.sh
 ```
 
