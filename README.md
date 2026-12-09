@@ -27,7 +27,7 @@ browser you've selected. Switch browsers with one click or a global keyboard sho
 
 ### Option A: Download a release
 
-1. Download `Vega-1.0.0.zip` from the [Releases](../../releases) page and unzip it.
+1. Download the latest `Vega-<version>.zip` from the [Releases](../../releases) page and unzip it.
 2. Drag `Vega.app` to `/Applications`.
 3. The app is ad-hoc signed, not notarized. On first launch, **right-click → Open**
    (or allow it under *System Settings → Privacy & Security*).
