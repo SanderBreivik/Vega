@@ -13,6 +13,13 @@ struct Browser {
     }
 }
 
+/// One row in the list: a browser, or one profile of a browser that has several profiles.
+struct Entry {
+    let browser: Browser
+    let profile: Profile?
+    var title: String { profile.map { "\(browser.name) — \($0.name)" } ?? browser.name }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private let selectedKey = "selectedBrowserBundleID"
@@ -66,6 +73,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    /// Browsers with several profiles contribute one entry per profile; others a single entry.
+    func entries() -> [Entry] {
+        installedBrowsers().flatMap { b -> [Entry] in
+            let profiles = Profiles.profiles(for: b.bundleID)
+            return profiles.count > 1 ? profiles.map { Entry(browser: b, profile: $0) } : [Entry(browser: b, profile: nil)]
+        }
+    }
+
+    func isCurrent(_ e: Entry) -> Bool {
+        guard let current = selectedBrowser, current.bundleID == e.browser.bundleID else { return false }
+        return e.profile?.id == selectedProfile(for: current)?.id
+    }
+
     var selectedBrowser: Browser? {
         let all = installedBrowsers()
         return all.first { $0.bundleID == selectedBundleID } ?? all.first
@@ -110,20 +130,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func handleHotKey(_ id: Int) {
-        let all = installedBrowsers()
+        let all = entries()
         guard !all.isEmpty else { return }
         if id == 100 {
-            let idx = all.firstIndex { $0.bundleID == selectedBrowser?.bundleID } ?? -1
+            let idx = all.firstIndex(where: isCurrent) ?? -1
             select(all[(idx + 1) % all.count])
         } else if id >= 1, id <= all.count {
             select(all[id - 1])
         }
     }
 
-    private func select(_ b: Browser) {
-        selectedBundleID = b.bundleID
+    private func select(_ e: Entry) {
+        selectedBundleID = e.browser.bundleID
+        if let p = e.profile { setProfile(p.id, for: e.browser.bundleID) }
         updateStatusIcon()
-        statusItem.button?.title = " " + b.name
+        statusItem.button?.title = " " + e.title
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             self?.statusItem.button?.title = ""
         }
@@ -165,38 +186,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         header.isEnabled = false
         menu.addItem(header)
 
-        let current = selectedBrowser?.bundleID
-        for (i, b) in installedBrowsers().enumerated() {
-            let item = NSMenuItem(title: b.name, action: #selector(pick(_:)),
+        for (i, e) in entries().enumerated() {
+            let item = NSMenuItem(title: e.title, action: #selector(pick(_:)),
                                   keyEquivalent: i < 9 ? String(i + 1) : "")
             item.keyEquivalentModifierMask = [.control, .option]
             item.target = self
-            item.representedObject = b.bundleID
-            item.image = b.icon
-            item.state = (b.bundleID == current) ? .on : .off
-            let profiles = Profiles.profiles(for: b.bundleID)
-            if profiles.count > 1 {
-                // Browser with several profiles: choosing a profile also selects the browser.
-                let sub = NSMenu()
-                sub.autoenablesItems = false
-                let activeProfile = (b.bundleID == current) ? selectedProfile(for: b)?.id : nil
-                for p in profiles {
-                    let pi = NSMenuItem(title: p.name, action: #selector(pickProfile(_:)), keyEquivalent: "")
-                    pi.target = self
-                    pi.representedObject = [b.bundleID, p.id]
-                    pi.state = (p.id == activeProfile) ? .on : .off
-                    sub.addItem(pi)
-                }
-                item.submenu = sub
-                item.action = nil
-                item.target = nil
-                item.keyEquivalent = ""
-                if let p = selectedProfile(for: b), b.bundleID == current { item.title = "\(b.name) — \(p.name)" }
-            }
+            item.representedObject = [e.browser.bundleID, e.profile?.id ?? ""]
+            item.image = e.browser.icon
+            item.state = isCurrent(e) ? .on : .off
             menu.addItem(item)
         }
 
-        let next = NSMenuItem(title: "Switch to next browser", action: #selector(cycleNext), keyEquivalent: "b")
+        let next = NSMenuItem(title: "Switch to next", action: #selector(cycleNext), keyEquivalent: "b")
         next.keyEquivalentModifierMask = [.control, .option]
         next.target = self
         menu.addItem(next)
@@ -264,7 +265,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Actions
     @objc private func pick(_ sender: NSMenuItem) {
-        selectedBundleID = sender.representedObject as? String
+        guard let parts = sender.representedObject as? [String], parts.count == 2 else { return }
+        selectedBundleID = parts[0]
+        if !parts[1].isEmpty { setProfile(parts[1], for: parts[0]) }
         updateStatusIcon()
     }
 
@@ -299,13 +302,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func removeProfile(_ sender: NSMenuItem) {
         guard let parts = sender.representedObject as? [String], parts.count == 2 else { return }
         Profiles.removeManualProfile(id: parts[1], for: parts[0])
-        updateStatusIcon()
-    }
-
-    @objc private func pickProfile(_ sender: NSMenuItem) {
-        guard let parts = sender.representedObject as? [String], parts.count == 2 else { return }
-        setProfile(parts[1], for: parts[0])
-        selectedBundleID = parts[0]
         updateStatusIcon()
     }
 

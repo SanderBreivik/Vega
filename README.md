@@ -14,7 +14,7 @@ browser you've selected. Switch browsers with one click or a global keyboard sho
 - One-click switching from the menu bar (the icon shows your current browser)
 - Remove browsers you never use from the list (and bring them back) via **Edit Browser List**
 - Pick a browser **profile** (Chrome, Edge, Brave, Vivaldi, Arc, Chromium, Firefox) — the choice is remembered per browser
-- Global shortcuts: **⌃⌥1 – ⌃⌥9** select browser *N*, **⌃⌥B** cycles to the next one
+- Global shortcuts: **⌃⌥1 – ⌃⌥9** select row *N* (browsers and profiles), **⌃⌥B** cycles to the next one
 - Optional launch at login
 - No dependencies, no network access, no tracking
 
@@ -37,10 +37,10 @@ browser you've selected. Switch browsers with one click or a global keyboard sho
 ```bash
 git clone <this-repo-url> vega
 cd vega
-./build.sh --install
+./scripts/install.sh
 ```
 
-This builds `build/Vega.app` and copies it to `/Applications`. Omit `--install`
+This builds `build/Vega.app` and copies it to `/Applications`. Run `./scripts/build.sh`
 to just build it.
 
 ## Setup
@@ -55,18 +55,18 @@ to just build it.
 | Action | How |
 | --- | --- |
 | Choose a browser | Click the menu bar icon and pick one |
-| Choose browser *N* | **⌃⌥N** (N = 1–9, matches the menu order) |
+| Choose row *N* (browser or profile) | **⌃⌥N** (N = 1–9, matches the menu order) |
 | Next browser | **⌃⌥B** |
 
 ## Profiles
 
-Browsers with more than one profile show a submenu with their profiles. Picking one
-selects both the browser and the profile, and Vega remembers the profile per browser.
+Every profile of a browser with more than one profile gets its own row in the list
+(e.g. *Chrome — Work*), so it also gets its own shortcut. Vega remembers the last profile per browser.
 
 - Supported: Chromium-based browsers (Chrome, Edge, Brave, Vivaldi, Arc, Chromium) and Firefox.
 - **Safari is not supported:** it offers no way to open a link in a specific profile.
 - Vega reads profile names from the browser's own data (`Local State` for Chromium,
-  `profiles.ini` for Firefox). Browsers with a single profile show no submenu.
+  `profiles.ini` for Firefox). Browsers with a single profile show as one row.
 
 ### Adding profiles by hand
 
@@ -76,6 +76,9 @@ and enter the browser, a display name, and the profile identifier: for Chromium 
 This needs no macOS permission.
 
 ### Profiles don't show up?
+
+Because Vega is only ad-hoc signed, macOS forgets this permission whenever you rebuild or update the app; allow it again after that.
+
 
 macOS protects other apps' data. If Vega can't read your browsers' profile lists, the menu
 shows **Allow access to browser profiles…**. Choose it, then under
@@ -95,9 +98,11 @@ Vega only reads the profile names; nothing leaves your Mac.
 
 ## Build notes
 
-- The app is a Swift Package (`Package.swift`) wrapped into an `.app` bundle by
-  `build.sh`, which also writes `Info.plist` and ad-hoc signs the result.
-- To make a release archive: `ditto -c -k --keepParent build/Vega.app Vega.zip`
+- The app is a Swift Package (`Package.swift`) wrapped into an `.app` bundle by `scripts/build.sh`.
+  `Resources/Info.plist` is the bundle's Info.plist; the version comes from the `VERSION` file.
+- `scripts/install.sh` builds and copies the app to `/Applications`.
+- `scripts/package.sh` builds and creates `build/Vega-<version>.zip` for a release.
+- The app is ad-hoc signed (no certificate needed). Set `BUILD_DIR` to build somewhere other than `build/`.
 
 ## License
 
