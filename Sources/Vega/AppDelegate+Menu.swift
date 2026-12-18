@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 import VegaCore
 
 extension AppDelegate {
@@ -53,7 +52,9 @@ extension AppDelegate {
             menu.addItem(item)
         }
 
-        menu.addItem(settingsItem(entries: snap.entries, custom: custom))
+        let settings = action("Settings…", #selector(showSettings))
+        settings.keyEquivalent = ","
+        menu.addItem(settings)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Vega", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
@@ -78,11 +79,9 @@ extension AppDelegate {
         return (item, menu)
     }
 
-    private func action(_ title: String, _ selector: Selector, on: Bool? = nil, object: Any? = nil) -> NSMenuItem {
+    private func action(_ title: String, _ selector: Selector) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
         item.target = self
-        item.representedObject = object
-        if let on { item.state = on ? .on : .off }
         return item
     }
 
@@ -109,75 +108,6 @@ extension AppDelegate {
         return item
     }
 
-    private func settingsItem(entries: [Entry], custom: [String: Shortcut]) -> NSMenuItem {
-        let (item, menu) = submenu("Settings")
-
-        // Browser list
-        let (listItem, listMenu) = submenu("Edit Browser List")
-        let hidden = hiddenIDs
-        for b in allBrowsers() {
-            let row = action(b.name, #selector(toggleHidden(_:)), on: !hidden.contains(b.bundleID), object: b.bundleID)
-            row.image = b.icon
-            listMenu.addItem(row)
-        }
-        menu.addItem(listItem)
-
-        // Profiles
-        let (profileItem, profileMenu) = submenu("Profiles")
-        profileMenu.addItem(action("Add Profile…", #selector(addProfile)))
-        let manual = installedBrowsers().flatMap { b in Profiles.manualProfiles(for: b.bundleID).map { (b, $0) } }
-        if !manual.isEmpty { profileMenu.addItem(.separator()) }
-        for (b, p) in manual {
-            profileMenu.addItem(action("Remove “\(p.name)” (\(b.name))", #selector(removeProfile(_:)), object: [b.bundleID, p.id]))
-        }
-        if installedBrowsers().contains(where: { Profiles.accessDenied(for: $0.bundleID) }) {
-            profileMenu.addItem(.separator())
-            profileMenu.addItem(action("Allow automatic profile detection…", #selector(openPrivacySettings)))
-        }
-        menu.addItem(profileItem)
-
-        // Shortcuts
-        let (shortcutItem, shortcutMenu) = submenu("Shortcuts")
-        let nextText = (custom["next"] ?? Self.defaultNext).display
-        shortcutMenu.addItem(action("Switch to next: \(nextText)…", #selector(editShortcut(_:)), object: ["next", "Switch to next"]))
-        shortcutMenu.addItem(.separator())
-        for (i, e) in entries.enumerated() {
-            let text = shortcut(for: e, position: i, custom: custom)?.display ?? "none"
-            shortcutMenu.addItem(action("\(e.title): \(text)…", #selector(editShortcut(_:)), object: [e.id, e.title]))
-        }
-        menu.addItem(shortcutItem)
-
-        menu.addItem(.separator())
-        let strict = action("Strict Mode", #selector(toggleStrictMode), on: strictMode)
-        let explanation = "Vega asks before opening a link if it can’t verify the browser or profile, or if it’s unclear which app rule applies."
-        strict.setAccessibilityHelp(explanation)
-        menu.addItem(strict)
-        let label = NSTextField(wrappingLabelWithString: explanation)
-        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        label.textColor = .secondaryLabelColor
-        label.preferredMaxLayoutWidth = 270
-        let height = ceil(label.fittingSize.height)
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 310, height: height + 6))
-        label.frame = NSRect(x: 24, y: 4, width: 270, height: height)
-        container.addSubview(label)
-        let help = note(explanation)
-        help.view = container
-        menu.addItem(help)
-        menu.addItem(.separator())
-        menu.addItem(action("Remove tracking parameters from links", #selector(toggleTracking), on: stripTracking))
-        menu.addItem(action("Launch at login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled))
-
-        // Updates
-        let (updateItem, updateMenu) = submenu("Updates")
-        updateMenu.addItem(note("Vega \(currentVersion)"))
-        updateMenu.addItem(action("Check for Updates Now", #selector(checkForUpdatesNow)))
-        updateMenu.addItem(action("Check Automatically", #selector(toggleAutoCheck), on: autoCheckUpdates))
-        menu.addItem(updateItem)
-        menu.addItem(.separator())
-        menu.addItem(action("Uninstall Vega…", #selector(uninstallVega)))
-        return item
-    }
-
     // MARK: Actions
     @objc func pick(_ sender: NSMenuItem) {
         guard let parts = sender.representedObject as? [String], parts.count == 2 else { return }
@@ -185,8 +115,6 @@ extension AppDelegate {
         if !parts[1].isEmpty { setProfile(parts[1], for: parts[0]) }
         updateStatusIcon()
     }
-
-    @objc func toggleTracking() { stripTracking.toggle() }
 
     @objc func addProfile() {
         let browsers = installedBrowsers().filter { Profiles.kind(for: $0.bundleID) != nil }
@@ -213,26 +141,6 @@ extension AppDelegate {
         guard !id.isEmpty, popup.indexOfSelectedItem >= 0 else { return }
         let b = browsers[popup.indexOfSelectedItem]
         Profiles.addManualProfile(Profile(id: id, name: title.isEmpty ? id : title), for: b.bundleID)
-        updateStatusIcon()
-    }
-
-    @objc func removeProfile(_ sender: NSMenuItem) {
-        guard let parts = sender.representedObject as? [String], parts.count == 2 else { return }
-        Profiles.removeManualProfile(id: parts[1], for: parts[0])
-        updateStatusIcon()
-    }
-
-    /// Checked = shown in the list. Unchecking removes the browser; the last one can't be removed.
-    @objc func toggleHidden(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String else { return }
-        var hidden = hiddenIDs
-        if hidden.contains(id) {
-            hidden.remove(id)
-        } else {
-            guard installedBrowsers().count > 1 else { NSSound.beep(); return }
-            hidden.insert(id)
-        }
-        hiddenIDs = hidden
         updateStatusIcon()
     }
 
@@ -269,12 +177,5 @@ extension AppDelegate {
                 }
             }
         }
-    }
-
-    @objc func toggleLogin() {
-        do {
-            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
-            else { try SMAppService.mainApp.register() }
-        } catch { NSLog("Login item failed: \(error)") }
     }
 }

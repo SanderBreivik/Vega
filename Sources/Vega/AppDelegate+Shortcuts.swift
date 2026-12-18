@@ -60,11 +60,6 @@ extension AppDelegate {
     }
 
     // MARK: Recording
-    @objc func editShortcut(_ sender: NSMenuItem) {
-        guard let parts = sender.representedObject as? [String], parts.count == 2 else { return }
-        recordShortcut(id: parts[0], name: parts[1])
-    }
-
     private func carbonModifiers(_ flags: NSEvent.ModifierFlags) -> UInt32 {
         var m: UInt32 = 0
         if flags.contains(.control) { m |= Shortcut.control }
@@ -74,7 +69,7 @@ extension AppDelegate {
         return m
     }
 
-    private func recordShortcut(id: String, name: String) {
+    func recordShortcut(id: String, name: String) {
         let store = ShortcutStore()
         let hasCustom = store.load()[id] != nil
         let alert = NSAlert()

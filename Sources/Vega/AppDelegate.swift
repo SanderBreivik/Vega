@@ -1,9 +1,9 @@
 import AppKit
-import ServiceManagement
 import VegaCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var statusItem: NSStatusItem!
+    lazy var settingsWindow = SettingsWindow(app: self)
     let ownID = Bundle.main.bundleIdentifier ?? "app.vega.Vega"
     let hotKeys = HotKeyManager()
     var lastLink: LastLink?
@@ -182,10 +182,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return (nil, false)
     }
 
-    var strictMode: Bool { UserDefaults.standard.bool(forKey: "strictMode") }
-
-    @objc func toggleStrictMode() {
-        UserDefaults.standard.set(!strictMode, forKey: "strictMode")
+    var strictMode: Bool {
+        get { UserDefaults.standard.bool(forKey: "strictMode") }
+        set { UserDefaults.standard.set(newValue, forKey: "strictMode") }
     }
 
     private func route(_ urls: [URL], event: NSAppleEventDescriptor?) {
@@ -290,7 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showMissingBrowser() {
         let alert = NSAlert()
         alert.messageText = "No browser available"
-        alert.informativeText = "Check Settings → Edit Browser List. The link was not opened."
+        alert.informativeText = "Check Settings → Browsers. The link was not opened."
         alert.runModal()
     }
 

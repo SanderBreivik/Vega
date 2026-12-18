@@ -86,6 +86,4 @@ extension AppDelegate {
     @objc func showUpdateOptions() {
         if let release = availableUpdate { showAvailableUpdate(release) }
     }
-
-    @objc func toggleAutoCheck() { autoCheckUpdates.toggle() }
 }
