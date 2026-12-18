@@ -1,6 +1,23 @@
 import XCTest
 @testable import VegaCore
 
+final class WebLinkTests: XCTestCase {
+    func testAcceptsWebHosts() throws {
+        for value in ["HTTP://localhost:8080", "https://example.com.", "https://127.0.0.1",
+                      "http://[::1]:8080", "https://blå.no/path?q=1#section"] {
+            XCTAssertTrue(WebLink.isValid(try XCTUnwrap(URL(string: value))), value)
+        }
+    }
+
+    func testRejectsNonWebLinksAndInvalidHosts() throws {
+        for value in ["file:///tmp/page", "mailto:user@example.com", "custom://example.com",
+                      "javascript:void(0)", "//example.com", "https:///path", "http:relative",
+                      "https://.", "https://a..b", "https://-bad.example", "https://a%20b"] {
+            XCTAssertFalse(WebLink.isValid(try XCTUnwrap(URL(string: value))), value)
+        }
+    }
+}
+
 final class LinkCleanerTests: XCTestCase {
     func testStripsKnownTrackingParametersAndKeepsOthers() {
         let url = URL(string: "https://example.com/p?id=7&utm_source=x&fbclid=abc&q=a%20b#frag")!
@@ -31,6 +48,17 @@ final class RuleTests: XCTestCase {
         XCTAssertTrue(r.matches(sourceBundleID: nil, host: "gist.GitHub.com"))
         XCTAssertFalse(r.matches(sourceBundleID: nil, host: "notgithub.com"))
         XCTAssertFalse(r.matches(sourceBundleID: nil, host: nil))
+    }
+
+    func testTrailingDotPreservesRuleAndOriginalURL() throws {
+        let work = rule(domain: "example.com")
+        for host in ["example.com.", "Sub.Example.com."] {
+            let url = try XCTUnwrap(URL(string: "https://\(host)/page"))
+            let decision = LinkDecision(url: url, rules: [work], sourceID: nil, inferred: false)
+            XCTAssertEqual(decision.rule, work)
+            XCTAssertEqual(decision.url.absoluteString, url.absoluteString)
+        }
+        XCTAssertFalse(work.matches(sourceBundleID: nil, host: "notexample.com."))
     }
 
     func testNormalizeDomainInput() {

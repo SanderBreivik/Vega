@@ -193,12 +193,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func route(_ urls: [URL], event: NSAppleEventDescriptor?) {
+        let links = urls.filter(WebLink.isValid)
+        guard !links.isEmpty else { return }
         let source = linkSource(event)
         let rules = RuleStore().load()
         let browsers = allBrowsers()
         let visible = browsers.filter { !hiddenIDs.contains($0.bundleID) }
         let selected = visible.first { $0.bundleID == selectedBundleID }
-        for url in urls {
+        for url in links {
             let link = stripTracking ? LinkCleaner.clean(url) : url
             let sourceID = link.host == nil ? nil : source.app?.bundleIdentifier
             let decision = LinkDecision(url: link, rules: rules, sourceID: sourceID, inferred: source.inferred)

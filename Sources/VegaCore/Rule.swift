@@ -47,7 +47,8 @@ public struct Rule: Codable, Equatable {
 
     /// The domain matches the host itself or any of its subdomains.
     static func host(_ host: String?, matches domain: String) -> Bool {
-        guard let host = host?.lowercased() else { return false }
+        guard var host = host?.lowercased() else { return false }
+        if host.hasSuffix(".") { host.removeLast() }
         return host == domain || host.hasSuffix("." + domain)
     }
 

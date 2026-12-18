@@ -3,6 +3,11 @@
 All notable changes to Vega are documented here. The release workflow uses the section for the
 tagged version as the GitHub release notes.
 
+## 1.3.3
+
+- Only forward HTTP and HTTPS links with a valid host. Vega skips invalid links and continues opening the other links in the same batch.
+- Apply the same domain rules to hosts with or without a trailing dot, so links open in the intended browser and profile.
+
 ## 1.3.2
 - Add settings window instead of using the dropdown menus in the menu bar
 - Add a guided uninstallation process for users to uninstall Vega. Users can choose to keep their data (profiles and settings) or remove them. 
