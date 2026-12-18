@@ -3,6 +3,11 @@
 All notable changes to Vega are documented here. The release workflow uses the section for the
 tagged version as the GitHub release notes.
 
+## 1.3.1
+
+- The update dialog now shows the full Homebrew upgrade command for Vega. Click **Copy Command** to copy it to the clipboard.
+- Selecting **Update available** in the menu now opens the same dialog as a manual update check, with options for both Homebrew and ZIP downloads.
+
 ## 1.3.0
 
 - **Rule priority has changed.** The first matching rule now wins. Review existing rules under **Rules → Manage Rules…** and move exceptions above broader rules. New exceptions are placed above the rules that cover them.
