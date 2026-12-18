@@ -35,37 +35,56 @@ extension AppDelegate {
                 guard error == nil, let response = response as? HTTPURLResponse,
                       response.statusCode == 200, response.url == UpdateCheck.latestReleaseURL,
                       let data, let release = UpdateCheck.parseRelease(data) else {
-                    if manual { self.showUpdateAlert("Couldn't check for updates", "Please try again later.", release: nil) }
+                    if manual { self.showUpdateAlert("Couldn't check for updates", "Please try again later.") }
                     return
                 }
                 UserDefaults.standard.set(Date(), forKey: self.lastCheckKey)
                 if UpdateCheck.isNewer(release.version, than: self.currentVersion) {
                     self.availableUpdate = release
-                    if manual { self.showUpdateAlert("Vega \(release.version) is available", self.updateHint, release: release) }
+                    if manual { self.showAvailableUpdate(release) }
                 } else {
                     self.availableUpdate = nil
-                    if manual { self.showUpdateAlert("Vega is up to date", "You have version \(self.currentVersion).", release: nil) }
+                    if manual { self.showUpdateAlert("Vega is up to date", "You have version \(self.currentVersion).") }
                 }
             }
         }.resume()
     }
 
-    private var updateHint: String {
-        "You have \(currentVersion). If you installed with Homebrew, run: brew upgrade --cask vega"
+    private func showAvailableUpdate(_ release: ReleaseInfo) {
+        let command = "brew upgrade --cask SanderBreivik/vega/vega"
+        let alert = NSAlert()
+        alert.messageText = "Vega \(release.version) is available"
+        alert.informativeText = "You have Vega \(currentVersion). If you installed Vega with Homebrew, run this command in Terminal. Otherwise, download the update from the release page."
+        let field = NSTextField(labelWithString: command)
+        field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        field.isSelectable = true
+        field.sizeToFit()
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Open Release Page")
+        alert.addButton(withTitle: "Copy Command")
+        alert.addButton(withTitle: "Later").keyEquivalent = "\u{1b}"
+        NSApp.activate(ignoringOtherApps: true)
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            NSWorkspace.shared.open(release.pageURL)
+        case .alertSecondButtonReturn:
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(command, forType: .string)
+        default:
+            break
+        }
     }
 
-    private func showUpdateAlert(_ title: String, _ text: String, release: ReleaseInfo?) {
+    private func showUpdateAlert(_ title: String, _ text: String) {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text
-        if release != nil { alert.addButton(withTitle: "Open Release Page") }
-        alert.addButton(withTitle: release != nil ? "Later" : "OK")
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn, let release { NSWorkspace.shared.open(release.pageURL) }
+        alert.runModal()
     }
 
-    @objc func openUpdatePage() {
-        if let url = availableUpdate?.pageURL { NSWorkspace.shared.open(url) }
+    @objc func showUpdateOptions() {
+        if let release = availableUpdate { showAvailableUpdate(release) }
     }
 
     @objc func toggleAutoCheck() { autoCheckUpdates.toggle() }

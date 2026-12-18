@@ -132,8 +132,12 @@ cancel, or choose *Reset to default*. If a combination is used by another app, t
 Once a day at launch, Vega asks GitHub for the latest release of this project and shows
 **Update available** in the menu if there is a newer one. Nothing about you or your links is sent.
 Vega accepts only HTTPS release pages in this repository matching a numeric three-part release tag.
-Turn it off or check manually under **Settings → Updates**. Homebrew users can run
-`brew upgrade --cask vega`.
+Turn it off or check manually under **Settings → Updates**. If you installed Vega with
+Homebrew, click **Copy Command** in the update dialog and run it in Terminal.
+
+```bash
+brew upgrade --cask SanderBreivik/vega/vega
+```
 
 ## Profiles
 

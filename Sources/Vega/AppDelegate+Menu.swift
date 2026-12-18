@@ -48,7 +48,7 @@ extension AppDelegate {
             menu.addItem(action("Make Vega the default browser…", #selector(makeDefault)))
         }
         if let update = availableUpdate {
-            let item = NSMenuItem(title: "Update available: Vega \(update.version)…", action: #selector(openUpdatePage), keyEquivalent: "")
+            let item = NSMenuItem(title: "Update available: Vega \(update.version)…", action: #selector(showUpdateOptions), keyEquivalent: "")
             item.target = self
             menu.addItem(item)
         }
