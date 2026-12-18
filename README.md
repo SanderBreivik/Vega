@@ -33,25 +33,13 @@ browser you've selected. Switch browsers with one click or a global keyboard sho
 brew install --cask SanderBreivik/vega/vega
 ```
 
-The cask removes the macOS quarantine flag, so there is no Gatekeeper warning.
-Homebrew may print a deprecation warning for the cask; it still installs fine.
+See [First launch](#first-launch) before opening Vega.
 
 ### Option B: Download a release
 
 1. Download the latest `Vega-<version>.zip` from the [Releases](../../releases) page and unzip it.
 2. Drag `Vega.app` to `/Applications`.
-3. The app is ad-hoc signed, not notarized by Apple, so macOS blocks it the first time
-   ("Vega was not opened"). Don't click *Move to Trash*, click *Done*, then either:
-   - open **System Settings → Privacy & Security**, scroll down to the message about Vega and
-     click **Open Anyway** (confirm with your password or Touch ID); or
-   - run this in Terminal:
-
-     ```bash
-     xattr -dr com.apple.quarantine /Applications/Vega.app
-     ```
-
-   On macOS 14 and earlier, right-click → Open also works. Building from source (Option C) or Homebrew (Option A)
-   avoids the warning entirely.
+3. Follow the [first launch instructions](#first-launch).
 
 ### Option C: Build from source
 
@@ -63,6 +51,22 @@ cd Vega
 
 This builds `build/Vega.app` and copies it to `/Applications`. Run `./scripts/build.sh`
 to just build it.
+
+## First launch
+
+Vega releases are ad-hoc signed and have not been notarized by Apple. The Homebrew
+cask leaves macOS quarantine protections in place. Whether you installed via Homebrew
+or downloaded the ZIP, macOS may ask for approval the first time you open Vega.
+
+If macOS says it cannot verify the developer, proceed only if you trust the source
+and are confident the app has not been tampered with.
+
+1. Dismiss the warning and open **System Settings → Privacy & Security**.
+2. Find the message about Vega and click **Open Anyway**.
+3. Confirm when prompted.
+
+If macOS reports malware or says the app is damaged, stop and do not open it.
+See [Apple’s guide to safely opening apps](https://support.apple.com/en-us/102445).
 
 ## Setup
 
