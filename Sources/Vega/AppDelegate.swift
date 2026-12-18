@@ -105,9 +105,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         statusItem.menu = menu
         updateStatusIcon()
-        if selectedBundleID == nil { selectedBundleID = installedBrowsers().first?.bundleID }
+        let firstLaunch = selectedBundleID == nil
+        if firstLaunch { selectedBundleID = installedBrowsers().first?.bundleID }
         rebuildHotKeys()
         checkForUpdatesIfDue()
+        let directLaunch = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool == true
+        DispatchQueue.main.async { [weak self] in
+            self?.offerLaunchAtLogin(firstLaunch: firstLaunch, directLaunch: directLaunch)
+        }
     }
 
     // MARK: Selecting

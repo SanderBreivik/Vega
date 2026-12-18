@@ -4,6 +4,31 @@ import SwiftUI
 import VegaCore
 
 extension AppDelegate {
+    func offerLaunchAtLogin(firstLaunch: Bool, directLaunch: Bool) {
+        let service = SMAppService.mainApp
+        guard LoginPrompt().shouldAsk(firstLaunch: firstLaunch, directLaunch: directLaunch && lastLink == nil,
+                                      unregistered: service.status == .notRegistered) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Launch Vega when you log in?"
+        alert.informativeText = "Keep Vega in the menu bar and have your browser shortcuts ready when you sign in. You can change this anytime in Settings → General."
+        alert.addButton(withTitle: "Launch at Login")
+        alert.addButton(withTitle: "No Thanks").keyEquivalent = "\u{1b}"
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        setLaunchAtLogin(true)
+        if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        LoginPrompt().dismiss()
+        do {
+            if enabled { try SMAppService.mainApp.register() }
+            else { try SMAppService.mainApp.unregister() }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
     @objc func showSettings() {
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow.makeKeyAndOrderFront(nil)
@@ -98,12 +123,7 @@ private final class SettingsModel: ObservableObject {
     }
 
     func setLogin(_ enabled: Bool) {
-        do {
-            if enabled { try SMAppService.mainApp.register() }
-            else { try SMAppService.mainApp.unregister() }
-        } catch {
-            NSAlert(error: error).runModal()
-        }
+        app.setLaunchAtLogin(enabled)
         login = SMAppService.mainApp.status
     }
 }

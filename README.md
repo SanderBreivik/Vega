@@ -73,7 +73,7 @@ See [Apple’s guide to safely opening apps](https://support.apple.com/en-us/102
 1. Launch Vega. Its icon appears in the menu bar.
 2. Click it and choose **Make Vega the default browser…**, then confirm the macOS dialog.
 3. Pick the browser you want links to open in.
-4. (Optional) Enable **Settings → General → Launch at login**.
+4. On first launch, choose **Launch at Login** or **No Thanks**. You can change this later in **Settings → General**.
 
 ## Usage
 
