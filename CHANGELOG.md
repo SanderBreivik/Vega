@@ -3,6 +3,14 @@
 All notable changes to Vega are documented here. The release workflow uses the section for the
 tagged version as the GitHub release notes.
 
+## 1.3.0
+
+- **Rule priority has changed.** The first matching rule now wins. Review existing rules under **Rules → Manage Rules…** and move exceptions above broader rules. New exceptions are placed above the rules that cover them.
+- Add, edit, delete and reorder rules with drag and drop or the arrow buttons. Use **Browse…** to choose a source app even when it is closed.
+- **Strict Mode** is optional and off by default. Enable it in Settings to confirm uncertain routing decisions and choose a browser or profile for one link without changing your preferences.
+- Improve source detection for links forwarded by helper processes, show the last routing decision in the menu and evaluate each link separately when several arrive together.
+- Validate GitHub release links before opening them and keep Homebrew credentials out of Git URLs.
+
 ## 1.2.0
 
 - **Rules:** open links in a chosen browser (and profile) depending on the website's domain, the app the link came from, or both. The most specific rule wins.
