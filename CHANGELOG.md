@@ -3,6 +3,11 @@
 All notable changes to Vega are documented here. The release workflow uses the section for the
 tagged version as the GitHub release notes.
 
+## 1.3.2
+- Add settings window instead of using the dropdown menus in the menu bar
+- Add a guided uninstallation process for users to uninstall Vega. Users can choose to keep their data (profiles and settings) or remove them. 
+- Add a first time login window to allow users to add Vega as a login item
+
 ## 1.3.1
 
 - The update dialog now shows the full Homebrew upgrade command for Vega. Click **Copy Command** to copy it to the clipboard.
