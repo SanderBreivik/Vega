@@ -43,4 +43,6 @@ struct LastLink {
     let host: String?
     let sourceBundleID: String?
     let sourceName: String?
+    let inferred: Bool
+    var decision: String? = nil
 }

@@ -37,9 +37,6 @@ public struct Rule: Codable, Equatable {
 
     public var hasConditions: Bool { sourceBundleID != nil || !(domain ?? "").isEmpty }
 
-    /// More conditions = more specific; used to pick the winning rule.
-    var specificity: Int { (sourceBundleID != nil ? 1 : 0) + (!(domain ?? "").isEmpty ? 1 : 0) }
-
     public var title: String {
         var conditions: [String] = []
         if let s = sourceName ?? sourceBundleID { conditions.append("from \(s)") }
@@ -63,12 +60,9 @@ public struct Rule: Codable, Equatable {
 }
 
 public extension Array where Element == Rule {
-    /// The most specific matching rule (conditions on both source and domain beat just one); earlier rules win ties.
+    /// The order shown in Manage Rules is the routing priority.
     func bestMatch(sourceBundleID: String?, host: String?) -> Rule? {
-        enumerated()
-            .filter { $0.element.matches(sourceBundleID: sourceBundleID, host: host) }
-            .sorted { ($0.element.specificity, -$0.offset) > ($1.element.specificity, -$1.offset) }
-            .first?.element
+        first { $0.matches(sourceBundleID: sourceBundleID, host: host) }
     }
 }
 
@@ -86,10 +80,48 @@ public struct RuleStore {
     }
 
     public func add(_ rule: Rule) {
-        // Same conditions replace the old rule instead of creating a duplicate.
-        var rules = load().filter { !($0.sourceBundleID == rule.sourceBundleID && $0.domain == rule.domain) }
-        rules.append(rule)
+        var rules = load()
+        if let index = rules.firstIndex(where: { $0.sourceBundleID == rule.sourceBundleID && $0.domain == rule.domain }) {
+            rules[index] = rule
+        } else {
+            // A rule matching these conditions already covers every link the new rule handles.
+            // Insert before the first such rule without reordering existing rows.
+            let index = rules.firstIndex { $0.matches(sourceBundleID: rule.sourceBundleID, host: rule.domain) }
+            rules.insert(rule, at: index ?? rules.endIndex)
+        }
         save(rules)
+    }
+
+    /// Apply the displayed order without losing concurrent edits or additions.
+    public func reorder(ids: [String]) {
+        let rules = load()
+        guard ids.count == rules.count, Set(ids).count == ids.count,
+              Set(ids) == Set(rules.map(\.id)) else { return }
+        let byID = Dictionary(uniqueKeysWithValues: rules.map { ($0.id, $0) })
+        save(ids.compactMap { byID[$0] })
+    }
+
+    public enum Direction { case up, down }
+
+    public func move(id: String, direction: Direction) {
+        var rules = load()
+        guard let index = rules.firstIndex(where: { $0.id == id }) else { return }
+        let neighbor = index + (direction == .up ? -1 : 1)
+        guard rules.indices.contains(neighbor) else { return }
+        rules.swapAt(index, neighbor)
+        save(rules)
+    }
+
+    /// Keep priority stable and never overwrite a different rule on edit.
+    public func update(_ rule: Rule) -> Bool {
+        var rules = load()
+        guard let index = rules.firstIndex(where: { $0.id == rule.id }),
+              !rules.contains(where: {
+                  $0.id != rule.id && $0.sourceBundleID == rule.sourceBundleID && $0.domain == rule.domain
+              }) else { return false }
+        rules[index] = rule
+        save(rules)
+        return true
     }
 
     public func remove(id: String) { save(load().filter { $0.id != id }) }

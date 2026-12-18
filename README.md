@@ -85,15 +85,23 @@ to just build it.
 Choose **Rules → Add Rule…** to send certain links to a specific browser (and profile):
 
 - **By website:** e.g. `github.com` opens in Firefox. Subdomains match too (`gist.github.com`).
-- **By app:** e.g. links from Slack open in Chrome — Work. The list shows running apps.
+- **By app:** e.g. links from Slack open in Chrome — Work. Pick a running app from the list or click **Browse…** to choose any installed app, even when it is closed.
 - **Both:** e.g. GitHub links from Slack open in a third browser.
 
-The most specific rule wins (app + website beats either alone); links that match nothing use the browser
-selected in the menu. After you click a link, **Rules** shows where it came from, and the *Add Rule* dialog
-is pre-filled with that app and website. Remove a rule from the same submenu.
+Use **Rules → Manage Rules…** to review, add, edit or delete rules. Drag rows
+or use the up and down arrows to reorder them. Changes are saved immediately. **The first matching
+rule wins**. Vega inserts a new rule just above the first existing rule that covers all
+its links. For example, “Slack + github.com” goes above “Slack”, and “docs.github.com”
+goes above “github.com”. Otherwise, new rules go at the bottom. Editing a rule keeps
+its position. If nothing matches, Vega uses the browser
+selected in the menu.
 
-Vega learns the sending app from the system's "open URL" event. A few apps open links on behalf of
-others, in which case the source may be reported as that helper app.
+**Rules** shows the last website, source app and routing decision. **Add Rule…** starts with
+that app and website. Clear the website for a rule that applies to every link from the app.
+
+Vega checks the macOS event for the sending app. If no sender can be identified, Vega uses
+the frontmost app and labels it **Estimated source**. This can be wrong for background links.
+Links opened directly in a particular browser can bypass Vega entirely.
 
 ## Removing tracking parameters
 

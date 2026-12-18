@@ -37,14 +37,15 @@ extension AppDelegate {
         menu.addItem(rulesItem())
         menu.addItem(.separator())
 
-        if !isDefaultBrowser {
-            let setDefault = NSMenuItem(title: "Make Vega the default browser…", action: #selector(makeDefault), keyEquivalent: "")
-            setDefault.target = self
-            menu.addItem(setDefault)
+        let handlers = ["http", "https"].compactMap { defaultVega(for: $0) }
+        if handlers.count == 2 {
+            menu.addItem(note("✓ Vega is the default browser"))
+            let current = Bundle.main.bundleURL.resolvingSymlinksInPath().path
+            for path in Set(handlers.map({ $0.resolvingSymlinksInPath().path })).sorted() where path != current {
+                menu.addItem(note("Links open in another copy: " + path))
+            }
         } else {
-            let ok = NSMenuItem(title: "✓ Vega is the default browser", action: nil, keyEquivalent: "")
-            ok.isEnabled = false
-            menu.addItem(ok)
+            menu.addItem(action("Make Vega the default browser…", #selector(makeDefault)))
         }
         if let update = availableUpdate {
             let item = NSMenuItem(title: "Update available: Vega \(update.version)…", action: #selector(openUpdatePage), keyEquivalent: "")
@@ -94,14 +95,16 @@ extension AppDelegate {
     private func rulesItem() -> NSMenuItem {
         let (item, menu) = submenu("Rules")
         menu.addItem(action("Add Rule…", #selector(addRule)))
-        if let last = lastLink, last.host != nil || last.sourceName != nil {
-            let from = last.sourceName.map { " from \($0)" } ?? ""
-            menu.addItem(note("Last link: \(last.host ?? "unknown site")\(from)"))
-        }
-        let rules = RuleStore().load()
-        if !rules.isEmpty { menu.addItem(.separator()) }
-        for rule in rules {
-            menu.addItem(action("Remove: \(rule.title)", #selector(removeRule(_:)), object: rule.id))
+        menu.addItem(action("Manage Rules…", #selector(manageRules)))
+        if let last = lastLink, let host = last.host {
+            menu.addItem(.separator())
+            menu.addItem(note("Last link: " + host))
+            let source = last.sourceName ?? last.sourceBundleID ?? "Unknown"
+            menu.addItem(note((last.inferred ? "Estimated source: " : "Source: ") + source))
+            if let decision = last.decision { menu.addItem(note(decision)) }
+        } else {
+            menu.addItem(.separator())
+            menu.addItem(note("No web links received since launch"))
         }
         return item
     }
@@ -228,13 +231,12 @@ extension AppDelegate {
         NSWorkspace.shared.open(url)
     }
 
-    /// True only if Vega handles both http and https.
-    var isDefaultBrowser: Bool {
-        ["http", "https"].allSatisfy { scheme in
-            guard let url = URL(string: "\(scheme)://example.com"),
-                  let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return false }
-            return Bundle(url: app)?.bundleIdentifier == ownID
-        }
+    /// macOS can resolve the same bundle identifier to a different installed copy.
+    private func defaultVega(for scheme: String) -> URL? {
+        guard let url = URL(string: "\(scheme)://example.com"),
+              let app = NSWorkspace.shared.urlForApplication(toOpen: url),
+              Bundle(url: app)?.bundleIdentifier == ownID else { return nil }
+        return app
     }
 
     /// Sets https first and http only if macOS didn't already switch it too, to avoid a second prompt.
@@ -243,9 +245,7 @@ extension AppDelegate {
         NSWorkspace.shared.setDefaultApplication(at: appURL, toOpenURLsWithScheme: "https") { [weak self] error in
             if let error { NSLog("Could not set default for https: \(error)"); return }
             DispatchQueue.main.async {
-                guard let self, let http = URL(string: "http://example.com"),
-                      NSWorkspace.shared.urlForApplication(toOpen: http).flatMap({ Bundle(url: $0)?.bundleIdentifier }) != self.ownID
-                else { return }
+                guard let self, self.defaultVega(for: "http") == nil else { return }
                 NSWorkspace.shared.setDefaultApplication(at: appURL, toOpenURLsWithScheme: "http") { error in
                     if let error { NSLog("Could not set default for http: \(error)") }
                 }

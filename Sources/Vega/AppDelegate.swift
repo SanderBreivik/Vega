@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let ownID = Bundle.main.bundleIdentifier ?? "app.vega.Vega"
     let hotKeys = HotKeyManager()
     var lastLink: LastLink?
+    private var previousApp: (app: NSRunningApplication, time: TimeInterval)?
     var availableUpdate: ReleaseInfo?
     private var titleReset: DispatchWorkItem?
 
@@ -88,6 +89,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Lifecycle
     func applicationWillFinishLaunching(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(appDeactivated(_:)),
+            name: NSWorkspace.didDeactivateApplicationNotification, object: nil)
         // Web links arrive as "get URL" Apple events, which (unlike application(_:open:)) tell us the sending app.
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(handleGetURL(_:replyEvent:)),
@@ -135,28 +139,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func handleGetURL(_ event: NSAppleEventDescriptor, replyEvent: NSAppleEventDescriptor) {
         guard let string = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
               let url = URL(string: string) else { return }
-        var source: NSRunningApplication?
-        if let pid = event.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value, pid > 0 {
-            source = NSRunningApplication(processIdentifier: pid)
-        }
-        route([url], from: source)
+        route([url], event: event)
     }
 
-    /// Files (e.g. .html documents) still arrive here.
     func application(_ application: NSApplication, open urls: [URL]) {
-        route(urls, from: nil)
+        route(urls, event: NSAppleEventManager.shared().currentAppleEvent)
     }
 
-    /// Cleans the links, picks the browser (a matching rule wins over the selected one) and opens them.
-    func route(_ urls: [URL], from source: NSRunningApplication?) {
-        let links = stripTracking ? urls.map(LinkCleaner.clean) : urls
-        let sourceID = source?.bundleIdentifier
-        let host = links.first?.host
-        lastLink = LastLink(host: host, sourceBundleID: sourceID, sourceName: source?.localizedName)
+    @objc private func appDeactivated(_ note: Notification) {
+        guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.activationPolicy == .regular, app.bundleIdentifier != ownID else { return }
+        previousApp = (app, ProcessInfo.processInfo.systemUptime)
+    }
 
-        if let rule = RuleStore().load().bestMatch(sourceBundleID: sourceID, host: host),
+    /// Launch Services can deliver the event on behalf of another process.
+    private func linkSource(_ event: NSAppleEventDescriptor?) -> (app: NSRunningApplication?, inferred: Bool) {
+        // A kpid descriptor stores native PID bytes. int32Value returns zero for this type.
+        let addressPIDs = [keyOriginalAddressAttr, keyAddressAttr].compactMap { key -> pid_t? in
+            guard let data = event?.attributeDescriptor(forKeyword: AEKeyword(key))?
+                .coerce(toDescriptorType: DescType(typeKernelProcessID))?.data,
+                  data.count == MemoryLayout<pid_t>.size else { return nil }
+            return data.withUnsafeBytes { $0.loadUnaligned(as: pid_t.self) }
+        }
+        let sender = event?.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value
+        for pid in addressPIDs + [sender ?? 0] {
+            guard pid > 0,
+                  let app = NSRunningApplication(processIdentifier: pid),
+                  let id = app.bundleIdentifier, id != ownID,
+                  !LinkSource.isRelay(id) else { continue }
+            return (app, false)
+        }
+        // A shared WebKit or Launch Services process is not the app the user clicked in.
+        if let active = NSWorkspace.shared.frontmostApplication,
+           let id = active.bundleIdentifier, id != ownID, !LinkSource.isRelay(id) {
+            return (active, true)
+        }
+        // During activation Vega can already be frontmost before the URL arrives.
+        if let previousApp, !previousApp.app.isTerminated,
+           ProcessInfo.processInfo.systemUptime - previousApp.time < 1 {
+            return (previousApp.app, true)
+        }
+        return (nil, false)
+    }
+
+    private func route(_ urls: [URL], event: NSAppleEventDescriptor?) {
+        let links = stripTracking ? urls.map(LinkCleaner.clean) : urls
+        let host = links.first?.host
+        let source = host == nil ? (app: nil, inferred: false) : linkSource(event)
+        let sourceID = source.app?.bundleIdentifier
+        lastLink = LastLink(host: host, sourceBundleID: sourceID, sourceName: source.app?.localizedName,
+                            inferred: source.inferred)
+
+        let match = RuleStore().load().bestMatch(sourceBundleID: sourceID, host: host)
+        if let rule = match,
            let browser = allBrowsers().first(where: { $0.bundleID == rule.targetBundleID }) {
             let profile = rule.targetProfileID.map { Profile(id: $0, name: rule.targetProfileName ?? $0) }
+            lastLink?.decision = "Matched rule: " + rule.title
             open(links, in: browser, profile: profile)
             return
         }
@@ -164,7 +202,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Only the chosen browser's profiles are needed here, so skip the full snapshot.
         let browsers = installedBrowsers()
         guard let browser = browsers.first(where: { $0.bundleID == selectedBundleID }) ?? browsers.first else { return }
-        open(links, in: browser, profile: selectedProfile(for: browser, among: Profiles.profiles(for: browser.bundleID)))
+        let profile = selectedProfile(for: browser, among: Profiles.profiles(for: browser.bundleID))
+        let reason = match == nil ? "No matching rule" : "Rule browser unavailable"
+        lastLink?.decision = reason + " → " + Entry(browser: browser, profile: profile).title
+        open(links, in: browser, profile: profile)
     }
 
     func open(_ urls: [URL], in browser: Browser, profile: Profile?) {

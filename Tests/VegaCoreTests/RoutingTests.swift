@@ -42,20 +42,109 @@ final class RuleTests: XCTestCase {
         XCTAssertFalse(rule().matches(sourceBundleID: "a", host: "b.com"))
     }
 
-    func testMostSpecificRuleWins() {
+    func testFirstMatchWinsRegardlessOfSpecificity() {
         let sourceOnly = rule(source: "com.tinyspeck.slackmacgap", target: "A")
         let domainOnly = rule(domain: "github.com", target: "B")
         let both = rule(source: "com.tinyspeck.slackmacgap", domain: "github.com", target: "C")
         let rules = [sourceOnly, domainOnly, both]
-        XCTAssertEqual(rules.bestMatch(sourceBundleID: "com.tinyspeck.slackmacgap", host: "github.com")?.targetBundleID, "C")
+        XCTAssertEqual(rules.bestMatch(sourceBundleID: "com.tinyspeck.slackmacgap", host: "github.com"), sourceOnly)
+        XCTAssertEqual([both, sourceOnly].bestMatch(sourceBundleID: "com.tinyspeck.slackmacgap", host: "github.com"), both)
         XCTAssertEqual(rules.bestMatch(sourceBundleID: "other", host: "github.com")?.targetBundleID, "B")
         XCTAssertEqual(rules.bestMatch(sourceBundleID: "com.tinyspeck.slackmacgap", host: "example.com")?.targetBundleID, "A")
         XCTAssertNil(rules.bestMatch(sourceBundleID: "other", host: "example.com"))
     }
 
+    func testWebKitIsNotTheSendingApp() {
+        XCTAssertTrue(LinkSource.isRelay("com.apple.WebKit.WebContent"))
+        XCTAssertTrue(LinkSource.isRelay("com.apple.WebKit.Networking"))
+        XCTAssertFalse(LinkSource.isRelay("com.github.githubapp"))
+        XCTAssertFalse(LinkSource.isRelay("com.apple.Safari"))
+    }
+
+    func testDragOrderAndStaleDrops() {
+        let suite = "VegaTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = RuleStore(defaults: defaults)
+        let a = rule(source: "app")
+        let b = rule(source: "other")
+        let c = rule(domain: "github.com")
+        [a, b, c].forEach(store.add)
+        store.reorder(ids: [c.id, a.id, b.id])
+        XCTAssertEqual(store.load().bestMatch(sourceBundleID: "app", host: "github.com"), c)
+        store.reorder(ids: [a.id, a.id, c.id])
+        store.reorder(ids: [c.id, a.id])
+        XCTAssertEqual(store.load(), [c, a, b])
+        store.reorder(ids: [a.id, b.id, c.id])
+        XCTAssertEqual(store.load(), [a, b, c])
+    }
+
+    func testInsertBeforeFirstCoveringRuleAndPreserveManualOrder() {
+        let suite = "VegaTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = RuleStore(defaults: defaults)
+        let other = rule(source: "other")
+        let site = rule(domain: "github.com")
+        let app = rule(source: "copilot")
+        let both = rule(source: "copilot", domain: "docs.github.com")
+        let docs = rule(domain: "docs.github.com")
+        let unrelated = rule(domain: "notgithub.com")
+        [other, site, app, both, docs, unrelated].forEach(store.add)
+        XCTAssertEqual(store.load(), [other, both, docs, site, app, unrelated])
+        store.move(id: both.id, direction: .down)
+        let replacement = rule(source: "copilot", domain: "docs.github.com", target: "Edge")
+        store.add(replacement)
+        let nested = rule(source: "copilot", domain: "api.docs.github.com")
+        store.add(nested)
+        XCTAssertEqual(store.load(), [other, nested, docs, replacement, site, app, unrelated])
+    }
+
+    func testMovePersistsPriorityAndRespectsListBounds() {
+        let suite = "VegaTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = RuleStore(defaults: defaults)
+        let general = rule(source: "app", target: "Chrome")
+        let exception = rule(source: "app", domain: "github.com", target: "Edge")
+        store.add(general)
+        store.add(exception)
+        XCTAssertEqual(store.load(), [exception, general])
+        store.move(id: exception.id, direction: .down)
+        store.move(id: exception.id, direction: .up)
+        store.move(id: exception.id, direction: .up)
+        store.move(id: general.id, direction: .down)
+        let saved = RuleStore(defaults: defaults).load()
+        XCTAssertEqual(saved, [exception, general])
+        XCTAssertEqual(saved.bestMatch(sourceBundleID: "app", host: "github.com"), exception)
+        store.move(id: exception.id, direction: .down)
+        XCTAssertEqual(store.load().bestMatch(sourceBundleID: "app", host: "github.com"), general)
+    }
+
     func testEarlierRuleWinsTies() {
         let rules = [rule(domain: "a.com", target: "first"), rule(domain: "a.com", target: "second")]
         XCTAssertEqual(rules.bestMatch(sourceBundleID: nil, host: "a.com")?.targetBundleID, "first")
+    }
+
+    func testEditKeepsOrderAndRejectsConflicts() {
+        let suite = "VegaTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = RuleStore(defaults: defaults)
+        var first = rule(source: "com.github.githubapp", target: "com.microsoft.edgemac")
+        let second = rule(domain: "github.com")
+        store.add(first)
+        store.add(second)
+        XCTAssertEqual(store.load().bestMatch(sourceBundleID: "com.github.githubapp", host: "github.com"), first)
+        first.targetProfileID = "Work"
+        XCTAssertTrue(store.update(first))
+        XCTAssertEqual(store.load(), [first, second])
+        var conflict = second
+        conflict.id = first.id
+        XCTAssertFalse(store.update(conflict))
+        XCTAssertEqual(store.load(), [first, second])
+        store.remove(id: first.id)
+        XCTAssertEqual(store.load(), [second])
     }
 
     func testStoreReplacesRuleWithSameConditions() {
