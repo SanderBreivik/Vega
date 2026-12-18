@@ -167,6 +167,27 @@ shows **Allow access to browser profiles…**. Choose it, then under
 browser. Restart Vega if the profiles don't show up. (Full Disk Access is not needed.)
 Vega only reads the profile names; nothing leaves your Mac.
 
+## Uninstall
+
+Choose **Settings → Uninstall Vega…**. If Vega is your default browser, choose a replacement
+and approve the change in macOS. Review the location, then click **Uninstall Vega**.
+
+Vega detects standard Homebrew installations on Apple Silicon and Intel Macs and runs
+Homebrew for you. For direct installs, it moves the app to the Trash. If it finds an
+incomplete Homebrew installation, it shows manual instructions. If you use a custom Homebrew
+prefix, uninstall through Homebrew using the command below.
+
+Your rules, settings and shortcuts are kept by default. Select **Also delete all Vega data**
+and confirm to clear those preferences, saved profile names and caches. This applies to
+your macOS account. Browser profiles are untouched.
+
+If Vega no longer opens, first choose another default browser in **System Settings → Desktop & Dock**.
+Then move the app to Trash or, for Homebrew installs, run:
+
+```bash
+brew uninstall --cask SanderBreivik/vega/vega
+```
+
 ## Troubleshooting
 
 - **Links still open in the wrong browser.** Some apps have their own setting for

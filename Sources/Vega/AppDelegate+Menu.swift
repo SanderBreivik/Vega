@@ -173,6 +173,8 @@ extension AppDelegate {
         updateMenu.addItem(action("Check for Updates Now", #selector(checkForUpdatesNow)))
         updateMenu.addItem(action("Check Automatically", #selector(toggleAutoCheck), on: autoCheckUpdates))
         menu.addItem(updateItem)
+        menu.addItem(.separator())
+        menu.addItem(action("Uninstall Vega…", #selector(uninstallVega)))
         return item
     }
 
@@ -248,7 +250,7 @@ extension AppDelegate {
     }
 
     /// macOS can resolve the same bundle identifier to a different installed copy.
-    private func defaultVega(for scheme: String) -> URL? {
+    func defaultVega(for scheme: String) -> URL? {
         guard let url = URL(string: "\(scheme)://example.com"),
               let app = NSWorkspace.shared.urlForApplication(toOpen: url),
               Bundle(url: app)?.bundleIdentifier == ownID else { return nil }
