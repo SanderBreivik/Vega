@@ -182,6 +182,20 @@ final class ShortcutAndUpdateTests: XCTestCase {
         XCTAssertFalse(UpdateCheck.isNewer("1.0.9", than: "1.1.0"))
     }
 
+    func testRejectsUntrustedOrMismatchedReleasePages() {
+        let base = "https://github.com/SanderBreivik/Vega/releases/tag/"
+        for url in ["http://github.com/SanderBreivik/Vega/releases/tag/v1.3.0",
+                    "https://example.org/SanderBreivik/Vega/releases/tag/v1.3.0",
+                    "https://github.com/other/Vega/releases/tag/v1.3.0",
+                    base + "v1.4.0", base + "v1.3.0?redirect=x", "file:///tmp/release"] {
+            let data = try! JSONSerialization.data(withJSONObject: ["tag_name": "v1.3.0", "html_url": url])
+            XCTAssertNil(UpdateCheck.parseRelease(data))
+        }
+        let tag = "../other"
+        let data = try! JSONSerialization.data(withJSONObject: ["tag_name": tag, "html_url": base + tag])
+        XCTAssertNil(UpdateCheck.parseRelease(data))
+    }
+
     func testParsesGitHubReleaseJSON() {
         let json = #"{"tag_name":"v1.3.0","html_url":"https://github.com/SanderBreivik/Vega/releases/tag/v1.3.0"}"#
         let info = UpdateCheck.parseRelease(Data(json.utf8))

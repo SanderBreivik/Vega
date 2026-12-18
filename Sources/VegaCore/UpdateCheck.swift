@@ -12,7 +12,9 @@ public enum UpdateCheck {
     public static func parseRelease(_ data: Data) -> ReleaseInfo? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tag = json["tag_name"] as? String,
-              let page = (json["html_url"] as? String).flatMap(URL.init(string:)) else { return nil }
+              tag.range(of: #"\Av?[0-9]+\.[0-9]+\.[0-9]+\z"#, options: .regularExpression) != nil,
+              let page = URL(string: "https://github.com/SanderBreivik/Vega/releases/tag/\(tag)"),
+              json["html_url"] as? String == page.absoluteString else { return nil }
         return ReleaseInfo(version: tag.hasPrefix("v") ? String(tag.dropFirst()) : tag, pageURL: page)
     }
 

@@ -29,10 +29,12 @@ extension AppDelegate {
         var request = URLRequest(url: UpdateCheck.latestReleaseURL, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Vega", forHTTPHeaderField: "User-Agent")
-        URLSession.shared.dataTask(with: request) { [weak self] data, _, error in
+        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
             DispatchQueue.main.async {
                 guard let self else { return }
-                guard error == nil, let data, let release = UpdateCheck.parseRelease(data) else {
+                guard error == nil, let response = response as? HTTPURLResponse,
+                      response.statusCode == 200, response.url == UpdateCheck.latestReleaseURL,
+                      let data, let release = UpdateCheck.parseRelease(data) else {
                     if manual { self.showUpdateAlert("Couldn't check for updates", "Please try again later.", release: nil) }
                     return
                 }
