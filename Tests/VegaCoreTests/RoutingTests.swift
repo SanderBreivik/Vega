@@ -42,6 +42,30 @@ final class RuleTests: XCTestCase {
         XCTAssertFalse(rule().matches(sourceBundleID: "a", host: "b.com"))
     }
 
+    func testRoutingDecidesEachURLSeparately() {
+        let work = rule(domain: "work.example", target: "Edge")
+        let personal = rule(domain: "home.example", target: "Chrome")
+        let links = ["https://work.example", "https://home.example", "https://other.example"]
+        let matches = links.map {
+            LinkDecision(url: URL(string: $0)!, rules: [work, personal], sourceID: nil, inferred: false).rule
+        }
+        XCTAssertEqual(matches, [work, personal, nil])
+    }
+
+    func testSourceUncertaintyRespectsRuleOrder() {
+        let app = rule(source: "copilot", target: "Edge")
+        let site = rule(domain: "github.com", target: "Chrome")
+        func decide(_ rules: [Rule], _ source: String?, _ inferred: Bool) -> LinkDecision {
+            LinkDecision(url: URL(string: "https://github.com")!, rules: rules, sourceID: source, inferred: inferred)
+        }
+        XCTAssertTrue(decide([app, site], nil, false).uncertainSource)
+        XCTAssertTrue(decide([app, site], "other", true).uncertainSource)
+        XCTAssertEqual(decide([app, site], "copilot", true).rule, app)
+        XCTAssertFalse(decide([app, site], "copilot", false).uncertainSource)
+        XCTAssertFalse(decide([site, app], "copilot", true).uncertainSource)
+        XCTAssertFalse(decide([rule(source: "app", domain: "other.example")], nil, false).uncertainSource)
+    }
+
     func testFirstMatchWinsRegardlessOfSpecificity() {
         let sourceOnly = rule(source: "com.tinyspeck.slackmacgap", target: "A")
         let domainOnly = rule(domain: "github.com", target: "B")

@@ -86,13 +86,24 @@ public enum Profiles {
         UserDefaults.standard.set(all, forKey: manualKey)
     }
 
-    private static func discoveredProfiles(for bundleID: String) -> [Profile] {
+    private static func readProfiles(for bundleID: String) -> [Profile] {
         let fresh: [Profile]
         switch kind(for: bundleID) {
         case .chromium: fresh = chromiumProfiles(dir: chromiumDirs[bundleID]!)
         case .firefox: fresh = firefoxProfiles()
         case nil: return []
         }
+        return fresh
+    }
+
+    /// A cached profile may have been removed since the last successful read.
+    public static func isAvailable(_ id: String, for bundleID: String) -> Bool {
+        kind(for: bundleID) != nil && (manualProfiles(for: bundleID).contains { $0.id == id }
+            || readProfiles(for: bundleID).contains { $0.id == id })
+    }
+
+    private static func discoveredProfiles(for bundleID: String) -> [Profile] {
+        let fresh = readProfiles(for: bundleID)
         if !fresh.isEmpty {
             if fresh != loadCache(for: bundleID) { saveCache(fresh, for: bundleID) } // avoid needless writes
             return fresh

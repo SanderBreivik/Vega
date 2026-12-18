@@ -103,6 +103,14 @@ Vega checks the macOS event for the sending app. If no sender can be identified,
 the frontmost app and labels it **Estimated source**. This can be wrong for background links.
 Links opened directly in a particular browser can bypass Vega entirely.
 
+Vega checks each link separately, including links opened together. Enable **Settings → Strict Mode**
+to confirm a destination when an uncertain sender could change the rule, or when Vega cannot
+use the intended browser or verify the requested profile. The suggested destination is preselected.
+Choose another browser or profile from the menu and click **Open Once** to use it for this
+link without changing any rules or your usual browser. **Cancel** is the default action. Strict Mode is off by default.
+Manually added profiles are trusted as entered. The browser ultimately decides which profile
+opens the link, so these checks cannot guarantee account isolation.
+
 ## Removing tracking parameters
 
 Vega strips well-known tracking parameters (`utm_*`, `fbclid`, `gclid`, `msclkid`, `mc_eid`, …) from

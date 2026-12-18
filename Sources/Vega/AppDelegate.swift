@@ -182,30 +182,116 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return (nil, false)
     }
 
+    var strictMode: Bool { UserDefaults.standard.bool(forKey: "strictMode") }
+
+    @objc func toggleStrictMode() {
+        UserDefaults.standard.set(!strictMode, forKey: "strictMode")
+    }
+
     private func route(_ urls: [URL], event: NSAppleEventDescriptor?) {
-        let links = stripTracking ? urls.map(LinkCleaner.clean) : urls
-        let host = links.first?.host
-        let source = host == nil ? (app: nil, inferred: false) : linkSource(event)
-        let sourceID = source.app?.bundleIdentifier
-        lastLink = LastLink(host: host, sourceBundleID: sourceID, sourceName: source.app?.localizedName,
-                            inferred: source.inferred)
-
-        let match = RuleStore().load().bestMatch(sourceBundleID: sourceID, host: host)
-        if let rule = match,
-           let browser = allBrowsers().first(where: { $0.bundleID == rule.targetBundleID }) {
-            let profile = rule.targetProfileID.map { Profile(id: $0, name: rule.targetProfileName ?? $0) }
-            lastLink?.decision = "Matched rule: " + rule.title
-            open(links, in: browser, profile: profile)
-            return
+        let source = linkSource(event)
+        let rules = RuleStore().load()
+        let browsers = allBrowsers()
+        let visible = browsers.filter { !hiddenIDs.contains($0.bundleID) }
+        let selected = visible.first { $0.bundleID == selectedBundleID }
+        for url in urls {
+            let link = stripTracking ? LinkCleaner.clean(url) : url
+            let sourceID = link.host == nil ? nil : source.app?.bundleIdentifier
+            let decision = LinkDecision(url: link, rules: rules, sourceID: sourceID, inferred: source.inferred)
+            lastLink = LastLink(host: link.host, sourceBundleID: sourceID,
+                                sourceName: source.app?.localizedName, inferred: source.inferred)
+            var warnings: [String] = []
+            if strictMode && decision.uncertainSource {
+                warnings.append("Vega could not verify the sending app.")
+            }
+            let browser: Browser
+            var profile: Profile?
+            let reason: String
+            if let rule = decision.rule, let target = browsers.first(where: { $0.bundleID == rule.targetBundleID }) {
+                browser = target
+                profile = rule.targetProfileID.map { Profile(id: $0, name: rule.targetProfileName ?? $0) }
+                reason = "Matched rule: " + rule.title
+            } else {
+                guard let fallback = selected ?? visible.first else {
+                    lastLink?.decision = "No browser available"
+                    if strictMode { showMissingBrowser() }
+                    continue
+                }
+                browser = fallback
+                if let rule = decision.rule {
+                    warnings.append("The rule’s browser (\(rule.targetName)) is unavailable.")
+                } else if selected == nil {
+                    warnings.append("The selected browser is unavailable.")
+                }
+                let profiles = Profiles.profiles(for: browser.bundleID)
+                profile = selectedProfile(for: browser, among: profiles)
+                if strictMode, let saved = UserDefaults.standard.dictionary(forKey: profileKey)?[browser.bundleID] as? String {
+                    if let requested = profiles.first(where: { $0.id == saved }) {
+                        profile = requested
+                    } else {
+                        warnings.append("The selected profile is unavailable.")
+                    }
+                }
+                reason = decision.rule == nil ? "No matching rule" : "Rule browser unavailable"
+            }
+            if strictMode, let requested = profile, !Profiles.isAvailable(requested.id, for: browser.bundleID) {
+                warnings.append("Vega could not verify the profile “\(requested.name)”.")
+                profile = nil
+            }
+            var destination = Entry(browser: browser, profile: profile)
+            if strictMode && !warnings.isEmpty {
+                guard let choice = chooseOnce(for: link, suggested: destination, warnings: warnings) else {
+                    lastLink?.decision = "Cancelled"
+                    continue
+                }
+                destination = choice
+                lastLink?.decision = "Confirmed → " + choice.title
+            } else {
+                lastLink?.decision = decision.rule != nil && warnings.isEmpty ? reason : reason + " → " + destination.title
+            }
+            open([decision.url], in: destination.browser, profile: destination.profile)
         }
+    }
 
-        // Only the chosen browser's profiles are needed here, so skip the full snapshot.
-        let browsers = installedBrowsers()
-        guard let browser = browsers.first(where: { $0.bundleID == selectedBundleID }) ?? browsers.first else { return }
-        let profile = selectedProfile(for: browser, among: Profiles.profiles(for: browser.bundleID))
-        let reason = match == nil ? "No matching rule" : "Rule browser unavailable"
-        lastLink?.decision = reason + " → " + Entry(browser: browser, profile: profile).title
-        open(links, in: browser, profile: profile)
+    private func chooseOnce(for link: URL, suggested: Entry, warnings: [String]) -> Entry? {
+        // Keep the suggested target even when a rule points to a hidden browser.
+        let choices = [suggested] + snapshot().entries.filter { $0.id != suggested.id }
+        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 340, height: 26))
+        picker.setAccessibilityLabel("Open this link in")
+        for (index, entry) in choices.enumerated() {
+            let title = entry.profile == nil && Profiles.kind(for: entry.browser.bundleID) != nil
+                ? entry.browser.name + " — Browser default" : entry.title
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.image = entry.browser.icon
+            item.tag = index
+            picker.menu?.addItem(item)
+        }
+        picker.selectItem(at: 0)
+
+        let alert = NSAlert()
+        alert.messageText = "Where should Vega open \(link.host ?? "this link")?"
+        alert.informativeText = (warnings + ["Your choice applies only to this link."]).joined(separator: "\n")
+        alert.accessoryView = picker
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Open Once")
+        NSApp.activate(ignoringOtherApps: true)
+        while alert.runModal() == .alertSecondButtonReturn {
+            guard let index = picker.selectedItem?.tag, choices.indices.contains(index) else { return nil }
+            let choice = choices[index]
+            if let profile = choice.profile, !Profiles.isAvailable(profile.id, for: choice.browser.bundleID) {
+                alert.informativeText = "Vega can’t verify “\(choice.title)”. Choose another destination or cancel."
+                continue
+            }
+            return choice
+        }
+        return nil
+    }
+
+    private func showMissingBrowser() {
+        let alert = NSAlert()
+        alert.messageText = "No browser available"
+        alert.informativeText = "Check Settings → Edit Browser List. The link was not opened."
+        alert.runModal()
     }
 
     func open(_ urls: [URL], in browser: Browser, profile: Profile?) {

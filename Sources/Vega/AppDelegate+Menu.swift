@@ -148,6 +148,22 @@ extension AppDelegate {
         menu.addItem(shortcutItem)
 
         menu.addItem(.separator())
+        let strict = action("Strict Mode", #selector(toggleStrictMode), on: strictMode)
+        let explanation = "Vega asks before opening a link if it can’t verify the browser or profile, or if it’s unclear which app rule applies."
+        strict.setAccessibilityHelp(explanation)
+        menu.addItem(strict)
+        let label = NSTextField(wrappingLabelWithString: explanation)
+        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        label.textColor = .secondaryLabelColor
+        label.preferredMaxLayoutWidth = 270
+        let height = ceil(label.fittingSize.height)
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 310, height: height + 6))
+        label.frame = NSRect(x: 24, y: 4, width: 270, height: height)
+        container.addSubview(label)
+        let help = note(explanation)
+        help.view = container
+        menu.addItem(help)
+        menu.addItem(.separator())
         menu.addItem(action("Remove tracking parameters from links", #selector(toggleTracking), on: stripTracking))
         menu.addItem(action("Launch at login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled))
 

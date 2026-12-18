@@ -130,3 +130,19 @@ public struct RuleStore {
         defaults.set(try? JSONEncoder().encode(rules), forKey: key)
     }
 }
+
+/// A decision belongs to one URL, even when macOS delivers several at once.
+public struct LinkDecision {
+    public let url: URL
+    public let rule: Rule?
+    public let uncertainSource: Bool
+
+    public init(url: URL, rules: [Rule], sourceID: String?, inferred: Bool) {
+        self.url = url
+        let host = url.host
+        rule = rules.bestMatch(sourceBundleID: host == nil ? nil : sourceID, host: host)
+        // Only ask if knowing the sender could change the winning rule.
+        uncertainSource = host != nil && (inferred || sourceID == nil) &&
+            rules.first { $0.matches(sourceBundleID: $0.sourceBundleID, host: host) }?.sourceBundleID != nil
+    }
+}
